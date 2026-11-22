@@ -17,7 +17,7 @@ import {
 } from "@/components/ui/table"
 import { supabase, type Customer, type Contract, type ServiceHistory, type Technician, type CompanyProfile, getDaysUntilService } from "@/lib/supabase"
 import { useAuth } from "@/lib/auth-context"
-import { ArrowLeft, Phone, MapPin, Mail, FileText, Wrench, Calendar, CalendarDays, CalendarRange, MessageSquare, PhoneCall, StickyNote, ArrowUpRight, CheckCircle2, Clock, AlertTriangle, Timer, RefreshCw, Download, Share2, Loader2, Banknote, Tag, Cpu, Pencil, Plus } from "lucide-react"
+import { ArrowLeft, Phone, MapPin, Mail, FileText, Wrench, Calendar, CalendarDays, CalendarRange, PhoneCall, StickyNote, ArrowUpRight, CheckCircle2, Clock, AlertTriangle, Timer, RefreshCw, Download, Share2, Loader2, Banknote, Tag, Cpu, Pencil, Plus } from "lucide-react"
 import { toast } from "sonner"
 import jsPDF from "jspdf"
 import autoTable from "jspdf-autotable"
@@ -603,16 +603,6 @@ export default function CustomerDetailPage() {
     : 0
   const hasPaymentData = allPaymentsList.length > 0 || totalContractValue > 0
 
-  const buildWhatsAppUrl = () => {
-    if (!customer.phone) return null
-    let phone = customer.phone.trim().replace(/[\s\-().]/g, '')
-    if (phone.startsWith('0')) phone = '91' + phone.slice(1)
-    if (!phone.startsWith('+')) phone = phone.startsWith('91') ? phone : '91' + phone
-    phone = phone.replace(/^\+/, '')
-    return `https://wa.me/${phone}`
-  }
-  const whatsappUrl = buildWhatsAppUrl()
-
   return (
     <DashboardLayout>
       <div className="flex flex-col gap-5 pb-20 md:pb-6">
@@ -683,14 +673,6 @@ export default function CustomerDetailPage() {
               <Plus className="size-4" />
               Create
             </Button>
-            {whatsappUrl && (
-              <a href={whatsappUrl} target="_blank" rel="noopener noreferrer">
-                <Button variant="outline" size="sm" className="gap-1.5 border-[#25D366] text-[#25D366] hover:bg-[#25D366]/10">
-                  <MessageSquare className="size-4" />
-                  WhatsApp
-                </Button>
-              </a>
-            )}
           </div>
         </div>
 
@@ -700,14 +682,6 @@ export default function CustomerDetailPage() {
             <Pencil className="size-3.5" />
             Edit
           </Button>
-          {whatsappUrl && (
-            <a href={whatsappUrl} target="_blank" rel="noopener noreferrer" className="flex-1">
-              <Button variant="outline" className="w-full h-10 gap-1.5 text-xs border-[#25D366] text-[#25D366] hover:bg-[#25D366]/10">
-                <MessageSquare className="size-3.5" />
-                WhatsApp
-              </Button>
-            </a>
-          )}
           <Button
             onClick={handleDownloadPdf}
             disabled={generatingPdf || sharingPdf}
