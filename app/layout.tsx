@@ -2,9 +2,8 @@ import type { Metadata } from 'next'
 import { Geist, Geist_Mono } from 'next/font/google'
 import { Analytics } from '@vercel/analytics/next'
 import { AuthProvider } from '@/lib/auth-context'
-import { ServiceTypeProvider } from '@/lib/service-type-context'   // ⬅ ADD
 import { Toaster } from 'sonner'
-import Script from 'next/script'
+import Script from 'next/script'   // ✅ added
 import './globals.css'
 
 const _geist = Geist({ subsets: ["latin"] });
@@ -30,6 +29,7 @@ export default function RootLayout({
     <html lang="en">
       <head>
         <meta name="theme-color" content="#ffffff" />
+        {/* ✅ Razorpay checkout script */}
         <Script
           src="https://checkout.razorpay.com/v1/checkout.js"
           strategy="lazyOnload"
@@ -37,10 +37,8 @@ export default function RootLayout({
       </head>
       <body className="font-sans antialiased">
         <AuthProvider>
-          <ServiceTypeProvider>        {/* ⬅ ADD — inside AuthProvider */}
-            {children}
-            <Toaster />
-          </ServiceTypeProvider>
+          {children}
+          <Toaster />
         </AuthProvider>
         <Analytics />
       </body>
