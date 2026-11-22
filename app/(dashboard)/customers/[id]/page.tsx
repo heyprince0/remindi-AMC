@@ -4,6 +4,7 @@ import { useEffect, useState } from "react"
 import { useRouter, useParams } from "next/navigation"
 import { DashboardLayout } from "@/components/dashboard-layout"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import {
@@ -16,7 +17,7 @@ import {
 } from "@/components/ui/table"
 import { supabase, type Customer, type Contract, type ServiceHistory, type Technician, type CompanyProfile, getDaysUntilService } from "@/lib/supabase"
 import { useAuth } from "@/lib/auth-context"
-import { ArrowLeft, Phone, MapPin, Mail, FileText, Wrench, Calendar, CalendarDays, CalendarRange, MessageSquare, PhoneCall, StickyNote, ArrowUpRight, CheckCircle2, Clock, AlertTriangle, Timer, RefreshCw, Download, Share2, Loader2, Banknote, Tag, Cpu, Pencil } from "lucide-react"
+import { ArrowLeft, Phone, MapPin, Mail, FileText, Wrench, Calendar, CalendarDays, CalendarRange, MessageSquare, PhoneCall, StickyNote, ArrowUpRight, CheckCircle2, Clock, AlertTriangle, Timer, RefreshCw, Download, Share2, Loader2, Banknote, Tag, Cpu, Pencil, Plus } from "lucide-react"
 import { toast } from "sonner"
 import jsPDF from "jspdf"
 import autoTable from "jspdf-autotable"
@@ -101,6 +102,7 @@ export default function CustomerDetailPage() {
   const [generatingPdf, setGeneratingPdf] = useState(false)
   const [sharingPdf, setSharingPdf] = useState(false)
   const [editModalOpen, setEditModalOpen] = useState(false)
+  const [fabOpen, setFabOpen] = useState(false)
 
   // ── Payment state: keyed by contract_id ─────────────────────────────────────
   const [payments, setPayments] = useState<Record<string, ContractPayment[]>>({})
@@ -676,6 +678,10 @@ export default function CustomerDetailPage() {
             <Button variant="outline" size="sm" className="gap-1.5" onClick={() => setEditModalOpen(true)}>
               <Pencil className="size-4" />
               Edit
+            </Button>
+            <Button size="sm" className="gap-1.5" onClick={() => setFabOpen(true)}>
+              <Plus className="size-4" />
+              Create
             </Button>
             {whatsappUrl && (
               <a href={whatsappUrl} target="_blank" rel="noopener noreferrer">
@@ -1304,6 +1310,66 @@ export default function CustomerDetailPage() {
           }}
         />
       )}
+
+      {/* ── Mobile FAB — hidden on md+ ───────────────────────────────────── */}
+      <button
+        onClick={() => setFabOpen(true)}
+        className="fixed bottom-6 right-6 z-50 md:hidden flex size-14 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-lg transition-transform hover:scale-105 active:scale-95"
+        aria-label="Create document"
+      >
+        <Plus className="size-6" />
+      </button>
+
+      {/* ── Create dialog — shared between FAB and desktop button ─────────── */}
+      <Dialog open={fabOpen} onOpenChange={setFabOpen}>
+        <DialogContent className="sm:max-w-sm">
+          <DialogHeader>
+            <DialogTitle>Create New Document</DialogTitle>
+            <DialogDescription>
+              {customer?.name
+                ? `For ${customer.name} — details will be auto-filled.`
+                : "Choose what you want to create."}
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="grid grid-cols-2 gap-3 py-2">
+            {/* Quotation */}
+            <button
+              onClick={() => {
+                const p = new URLSearchParams()
+                if (customer?.name)    p.set("client_name",    customer.name)
+                if (customer?.address) p.set("client_address", customer.address)
+                setFabOpen(false)
+                router.push(`/quotations/new?${p.toString()}`)
+              }}
+              className="flex flex-col items-center gap-3 rounded-xl border border-border bg-card p-5 text-sm font-medium transition-colors hover:bg-accent hover:text-accent-foreground"
+            >
+              <div className="flex size-11 items-center justify-center rounded-full bg-blue-100 dark:bg-blue-900/40">
+                <FileText className="size-5 text-blue-600 dark:text-blue-400" />
+              </div>
+              <span>Quotation</span>
+            </button>
+
+            {/* Invoice */}
+            <button
+              onClick={() => {
+                const p = new URLSearchParams()
+                if (customer?.name)    p.set("client_name",    customer.name)
+                if (customer?.address) p.set("client_address", customer.address)
+                setFabOpen(false)
+                router.push(`/invoices/new?${p.toString()}`)
+              }}
+              className="flex flex-col items-center gap-3 rounded-xl border border-border bg-card p-5 text-sm font-medium transition-colors hover:bg-accent hover:text-accent-foreground"
+            >
+              <div className="flex size-11 items-center justify-center rounded-full bg-emerald-100 dark:bg-emerald-900/40">
+                <Banknote className="size-5 text-emerald-600 dark:text-emerald-400" />
+              </div>
+              <span>Invoice</span>
+            </button>
+          </div>
+        </DialogContent>
+      </Dialog>
+
     </DashboardLayout>
   )
 }
