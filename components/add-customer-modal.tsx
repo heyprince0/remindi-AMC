@@ -7,7 +7,8 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { supabase, type Customer } from '@/lib/supabase'
-import { useServiceType } from '@/lib/service-type-context' // ← adjust path if you placed it under components/
+import { useServiceType } from '@/lib/service-type-context'
+import { SERVICE_CAPABILITIES } from '@/lib/service-config'
 import { toast } from 'sonner'
 import { Loader2 } from 'lucide-react'
 
@@ -26,14 +27,18 @@ export function AddCustomerModal({
   onSuccess,
   editingCustomer,
   userId,
-  orgId
+  orgId,
 }: AddCustomerModalProps) {
   const [loading, setLoading] = useState(false)
   const [errors, setErrors] = useState<Record<string, string>>({})
 
-  // ── Service type from context ─────────────────────────────────────────
+  // ── Service type + capabilities from context ──────────────────────────
   const { primaryServiceType } = useServiceType()
-  const isLift = primaryServiceType === 'Lift'
+  const caps =
+    (primaryServiceType && SERVICE_CAPABILITIES[primaryServiceType]) ||
+    SERVICE_CAPABILITIES.Other
+  const showBrand = caps.customer.showBrand
+  const showMachineName = caps.customer.showMachineName
 
   const [formData, setFormData] = useState({
     name: '',
@@ -41,7 +46,7 @@ export function AddCustomerModal({
     address: '',
     brand: '',
     machine_name: '',
-    notes: ''
+    notes: '',
   })
 
   useEffect(() => {
@@ -50,10 +55,10 @@ export function AddCustomerModal({
         name: editingCustomer.name || '',
         phone: editingCustomer.phone || '',
         address: editingCustomer.address || '',
-        // For Lift businesses we don't collect machine details at all
-        brand: isLift ? '' : (editingCustomer.brand || ''),
-        machine_name: isLift ? '' : (editingCustomer.machine_name || ''),
-        notes: editingCustomer.notes || ''
+        // Only keep machine details if this service type collects them
+        brand: showBrand ? editingCustomer.brand || '' : '',
+        machine_name: showMachineName ? editingCustomer.machine_name || '' : '',
+        notes: editingCustomer.notes || '',
       })
     } else {
       setFormData({
@@ -62,11 +67,11 @@ export function AddCustomerModal({
         address: '',
         brand: '',
         machine_name: '',
-        notes: ''
+        notes: '',
       })
     }
     setErrors({})
-  }, [editingCustomer, open, isLift])
+  }, [editingCustomer, open, showBrand, showMachineName])
 
   const validateForm = () => {
     const newErrors: Record<string, string> = {}
@@ -87,11 +92,11 @@ export function AddCustomerModal({
         name: formData.name.trim(),
         phone: formData.phone.trim(),
         address: formData.address.trim(),
-        // Skip machine details entirely for Lift service
-        brand: isLift ? null : (formData.brand.trim() || null),
-        machine_name: isLift ? null : (formData.machine_name.trim() || null),
+        // Persist null when the field isn't applicable to this service type
+        brand: showBrand ? formData.brand.trim() || null : null,
+        machine_name: showMachineName ? formData.machine_name.trim() || null : null,
         notes: formData.notes.trim() || null,
-        org_id: orgId
+        org_id: orgId,
       }
 
       if (editingCustomer) {
@@ -105,10 +110,7 @@ export function AddCustomerModal({
       } else {
         const { error } = await supabase
           .from('customers')
-          .insert({
-            user_id: userId,
-            ...customerData
-          })
+          .insert({ user_id: userId, ...customerData })
         if (error) throw error
         toast.success('Customer added!')
       }
@@ -140,7 +142,7 @@ export function AddCustomerModal({
               id="name"
               placeholder="Customer name"
               value={formData.name}
-              onChange={(e) => field('name', e.target.value)}
+              onChange={e => field('name', e.target.value)}
               className={errors.name ? 'border-red-500' : ''}
             />
             {errors.name && <p className="text-xs text-red-500">{errors.name}</p>}
@@ -153,7 +155,7 @@ export function AddCustomerModal({
               id="phone"
               placeholder="Phone number"
               value={formData.phone}
-              onChange={(e) => field('phone', e.target.value)}
+              onChange={e => field('phone', e.target.value)}
               className={errors.phone ? 'border-red-500' : ''}
             />
             {errors.phone && <p className="text-xs text-red-500">{errors.phone}</p>}
@@ -166,38 +168,42 @@ export function AddCustomerModal({
               id="address"
               placeholder="Street / building address"
               value={formData.address}
-              onChange={(e) => field('address', e.target.value)}
+              onChange={e => field('address', e.target.value)}
               className={errors.address ? 'border-red-500' : ''}
               rows={2}
             />
             {errors.address && <p className="text-xs text-red-500">{errors.address}</p>}
           </div>
 
-          {/* Brand & Machine Name — hidden for Lift service type */}
-          {!isLift && (
+          {/* Brand & Machine Name — only rendered when the current service type collects them */}
+          {(showBrand || showMachineName) && (
             <div className="grid grid-cols-2 gap-3">
-              <div className="space-y-2">
-                <Label htmlFor="brand">
-                  Brand <span className="text-muted-foreground text-xs">(optional)</span>
-                </Label>
-                <Input
-                  id="brand"
-                  placeholder="e.g. Otis, Kent"
-                  value={formData.brand}
-                  onChange={(e) => field('brand', e.target.value)}
-                />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="machine_name">
-                  Machine Name <span className="text-muted-foreground text-xs">(optional)</span>
-                </Label>
-                <Input
-                  id="machine_name"
-                  placeholder="e.g. MRL-01, Excella"
-                  value={formData.machine_name}
-                  onChange={(e) => field('machine_name', e.target.value)}
-                />
-              </div>
+              {showBrand && (
+                <div className="space-y-2">
+                  <Label htmlFor="brand">
+                    Brand <span className="text-muted-foreground text-xs">(optional)</span>
+                  </Label>
+                  <Input
+                    id="brand"
+                    placeholder={caps.customer.brandPlaceholder ?? 'Brand'}
+                    value={formData.brand}
+                    onChange={e => field('brand', e.target.value)}
+                  />
+                </div>
+              )}
+              {showMachineName && (
+                <div className="space-y-2">
+                  <Label htmlFor="machine_name">
+                    Machine Name <span className="text-muted-foreground text-xs">(optional)</span>
+                  </Label>
+                  <Input
+                    id="machine_name"
+                    placeholder={caps.customer.machinePlaceholder ?? 'Machine'}
+                    value={formData.machine_name}
+                    onChange={e => field('machine_name', e.target.value)}
+                  />
+                </div>
+              )}
             </div>
           )}
 
@@ -210,7 +216,7 @@ export function AddCustomerModal({
               id="notes"
               placeholder="Any additional notes about this customer"
               value={formData.notes}
-              onChange={(e) => field('notes', e.target.value)}
+              onChange={e => field('notes', e.target.value)}
               rows={2}
             />
           </div>
