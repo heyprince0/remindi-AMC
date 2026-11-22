@@ -35,21 +35,22 @@ export type ServiceCapabilities = {
   ui: {
     showAttendanceQR: boolean
     showAMCModule: boolean
-    dashboardLabel: string // e.g. "Lift Health", "AC Health"
+    dashboardLabel: string
   }
 }
 
 const DEFAULT_CAPS: ServiceCapabilities = {
-  customer: { showBrand: true, showMachineName: true },
+  // ⬇ Brand & machine are hidden by default — only RO opts in below
+  customer: { showBrand: false, showMachineName: false },
   job: { showMachineSerial: true, showAMCFrequency: true, showWarranty: true },
-  invoice: { showMachineColumn: true, showBrandColumn: true },
+  invoice: { showMachineColumn: false, showBrandColumn: false },
   whatsapp: { reminderTemplateKey: 'default', completionTemplateKey: 'default' },
   ui: { showAttendanceQR: true, showAMCModule: true, dashboardLabel: 'Service Health' },
 }
 
 export const SERVICE_CAPABILITIES: Record<string, ServiceCapabilities> = {
   AC: DEFAULT_CAPS,
-  'RO Water Purifier': DEFAULT_CAPS,
+  Lift: DEFAULT_CAPS,
   CCTV: DEFAULT_CAPS,
   'Pest Control': DEFAULT_CAPS,
   Generator: DEFAULT_CAPS,
@@ -57,13 +58,14 @@ export const SERVICE_CAPABILITIES: Record<string, ServiceCapabilities> = {
   UPS: DEFAULT_CAPS,
   Other: DEFAULT_CAPS,
 
-  Lift: {
+  // ⬇ RO is the ONLY service that collects brand + machine
+  'RO Water Purifier': {
     ...DEFAULT_CAPS,
     customer: {
-      showBrand: false,
-      showMachineName: false,
+      showBrand: true,
+      showMachineName: true,
+      brandPlaceholder: 'e.g. Kent, Aquaguard, Livpure',
+      machinePlaceholder: 'e.g. RO-01, Grand Plus',
     },
-    invoice: { showMachineColumn: true, showBrandColumn: false },
-    ui: { ...DEFAULT_CAPS.ui, dashboardLabel: 'Lift Health' },
   },
 }
