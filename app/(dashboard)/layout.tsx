@@ -2,6 +2,7 @@
 
 import { useEffect } from 'react'
 import { useAuth } from '@/lib/auth-context'
+import { ServiceTypeProvider } from '@/lib/service-type-context'   // ⬅ ADD
 
 export default function DashboardLayout({
   children,
@@ -26,5 +27,10 @@ export default function DashboardLayout({
 
   if (!user) return null
 
-  return <>{children}</>
+  // ⬇ Only wrap the authenticated tree — early returns above don't need it
+  return (
+    <ServiceTypeProvider>
+      {children}
+    </ServiceTypeProvider>
+  )
 }
