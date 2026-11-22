@@ -7,6 +7,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { supabase, type Customer } from '@/lib/supabase'
+import { useServiceType } from '@/lib/service-type-context' // ← adjust path if you placed it under components/
 import { toast } from 'sonner'
 import { Loader2 } from 'lucide-react'
 
@@ -30,6 +31,10 @@ export function AddCustomerModal({
   const [loading, setLoading] = useState(false)
   const [errors, setErrors] = useState<Record<string, string>>({})
 
+  // ── Service type from context ─────────────────────────────────────────
+  const { primaryServiceType } = useServiceType()
+  const isLift = primaryServiceType === 'Lift'
+
   const [formData, setFormData] = useState({
     name: '',
     phone: '',
@@ -45,8 +50,9 @@ export function AddCustomerModal({
         name: editingCustomer.name || '',
         phone: editingCustomer.phone || '',
         address: editingCustomer.address || '',
-        brand: editingCustomer.brand || '',
-        machine_name: editingCustomer.machine_name || '',
+        // For Lift businesses we don't collect machine details at all
+        brand: isLift ? '' : (editingCustomer.brand || ''),
+        machine_name: isLift ? '' : (editingCustomer.machine_name || ''),
         notes: editingCustomer.notes || ''
       })
     } else {
@@ -60,7 +66,7 @@ export function AddCustomerModal({
       })
     }
     setErrors({})
-  }, [editingCustomer, open])
+  }, [editingCustomer, open, isLift])
 
   const validateForm = () => {
     const newErrors: Record<string, string> = {}
@@ -81,8 +87,9 @@ export function AddCustomerModal({
         name: formData.name.trim(),
         phone: formData.phone.trim(),
         address: formData.address.trim(),
-        brand: formData.brand.trim() || null,
-        machine_name: formData.machine_name.trim() || null,
+        // Skip machine details entirely for Lift service
+        brand: isLift ? null : (formData.brand.trim() || null),
+        machine_name: isLift ? null : (formData.machine_name.trim() || null),
         notes: formData.notes.trim() || null,
         org_id: orgId
       }
@@ -166,31 +173,33 @@ export function AddCustomerModal({
             {errors.address && <p className="text-xs text-red-500">{errors.address}</p>}
           </div>
 
-          {/* Brand & Machine Name — side by side */}
-          <div className="grid grid-cols-2 gap-3">
-            <div className="space-y-2">
-              <Label htmlFor="brand">
-                Brand <span className="text-muted-foreground text-xs">(optional)</span>
-              </Label>
-              <Input
-                id="brand"
-                placeholder="e.g. Otis, Kent"
-                value={formData.brand}
-                onChange={(e) => field('brand', e.target.value)}
-              />
+          {/* Brand & Machine Name — hidden for Lift service type */}
+          {!isLift && (
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-2">
+                <Label htmlFor="brand">
+                  Brand <span className="text-muted-foreground text-xs">(optional)</span>
+                </Label>
+                <Input
+                  id="brand"
+                  placeholder="e.g. Otis, Kent"
+                  value={formData.brand}
+                  onChange={(e) => field('brand', e.target.value)}
+                />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="machine_name">
+                  Machine Name <span className="text-muted-foreground text-xs">(optional)</span>
+                </Label>
+                <Input
+                  id="machine_name"
+                  placeholder="e.g. MRL-01, Excella"
+                  value={formData.machine_name}
+                  onChange={(e) => field('machine_name', e.target.value)}
+                />
+              </div>
             </div>
-            <div className="space-y-2">
-              <Label htmlFor="machine_name">
-                Machine Name <span className="text-muted-foreground text-xs">(optional)</span>
-              </Label>
-              <Input
-                id="machine_name"
-                placeholder="e.g. MRL-01, Excella"
-                value={formData.machine_name}
-                onChange={(e) => field('machine_name', e.target.value)}
-              />
-            </div>
-          </div>
+          )}
 
           {/* Notes */}
           <div className="space-y-2">
