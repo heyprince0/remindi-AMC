@@ -1,7 +1,7 @@
 "use client"
 
 import { useEffect, useRef, useState } from "react"
-import { useRouter } from "next/navigation"
+import { useRouter, useSearchParams } from "next/navigation"
 import { DashboardLayout } from "@/components/dashboard-layout"
 import ProductAutocompleteInput from "@/components/ProductAutocompleteInput"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
@@ -173,6 +173,7 @@ function CustomerAutocomplete({
 
 export default function NewQuotationPage() {
   const router = useRouter()
+  const searchParams = useSearchParams()
   const { user } = useAuth()
   const [saving, setSaving] = useState(false)
 
@@ -217,6 +218,60 @@ export default function NewQuotationPage() {
         })
     }
   }, [user?.id])
+
+  // ── Pre-fill from URL params (arriving from customer page FAB) ───────────
+  useEffect(() => {
+    const name    = searchParams.get("client_name")
+    const address = searchParams.get("client_address")
+    if (!name) return
+
+    setCustomerName(name)
+    setCustomerAddress(address ?? "")
+    setSelectedCustomerId("from-url") // triggers the green confirmation line
+
+    if (!currentOrgId) return
+
+    const lookup = async () => {
+      // 1. Check quotations first
+      const { data: prevQuotes } = await supabase
+        .from("quotations")
+        .select("client_district, client_state, client_pin_code")
+        .eq("org_id", currentOrgId)
+        .eq("client_name", name)
+        .order("created_at", { ascending: false })
+        .limit(5)
+
+      const fromQuote = prevQuotes?.find(
+        (q) => q.client_district || q.client_state || q.client_pin_code
+      )
+      if (fromQuote) {
+        setCustomerDistrict(fromQuote.client_district ?? "")
+        setCustomerState(fromQuote.client_state ?? "")
+        setCustomerPinCode(fromQuote.client_pin_code ?? "")
+        return
+      }
+
+      // 2. Fall back to invoices
+      const { data: prevInvoices } = await supabase
+        .from("invoices")
+        .select("client_district, client_state, client_pin_code")
+        .eq("org_id", currentOrgId)
+        .eq("client_name", name)
+        .order("created_at", { ascending: false })
+        .limit(5)
+
+      const fromInvoice = prevInvoices?.find(
+        (i) => i.client_district || i.client_state || i.client_pin_code
+      )
+      if (fromInvoice) {
+        setCustomerDistrict(fromInvoice.client_district ?? "")
+        setCustomerState(fromInvoice.client_state ?? "")
+        setCustomerPinCode(fromInvoice.client_pin_code ?? "")
+      }
+    }
+
+    lookup()
+  }, [searchParams, currentOrgId])
 
   // Auto-generate order number
   useEffect(() => {
