@@ -155,7 +155,7 @@ export default function TechnicianDetailPage() {
   // ── Customer privacy (loaded from organizations.hide_customer_info) ─────
   const [hideCustomerInfo, setHideCustomerInfo] = useState(false)
 
-  // ── Expenses state (admin/owner only — see /technician-expenses for technicians) ──
+  // ── Expenses state ──────────────────────────────────────────────────────
   const [funds, setFunds] = useState<TechnicianFund[]>([])
   const [expenses, setExpenses] = useState<TechnicianExpense[]>([])
   const [loadingExpenses, setLoadingExpenses] = useState(false)
@@ -245,7 +245,7 @@ export default function TechnicianDetailPage() {
   )
   const balance = totalFundsGiven + totalCollected - totalSpent
 
-  // ── Org ID loader (fallback if auth context doesn't provide it) ─────────
+  // ── Org ID loader ───────────────────────────────────────────────────────
   useEffect(() => {
     if (authOrgId) {
       setCurrentOrgId(authOrgId)
@@ -269,7 +269,6 @@ export default function TechnicianDetailPage() {
   }, [user?.id, authOrgId])
 
   // ── Load "hide customer info" setting from organizations ────────────────
-  // Runs on mount AND whenever currentOrgId or authOrgId becomes available.
   useEffect(() => {
     const oid = currentOrgId || authOrgId
     if (!oid) return
@@ -498,14 +497,13 @@ export default function TechnicianDetailPage() {
     }
   }
 
-  // ── Customer info popup — ALWAYS re-fetch the privacy flag first ────────
+  // ── Customer info popup — re-fetch the privacy flag before showing ──────
   const openCustomerInfo = async (customerId: string) => {
     if (!currentOrgId) return
     setCustomerInfoOpen(true)
     setCustomerInfoLoading(true)
     setCustomerInfo(null)
     try {
-      // Belt & braces: pull the latest privacy flag from the org before showing
       const { data: orgRow, error: orgErr } = await supabase
         .from('organizations')
         .select('hide_customer_info')
@@ -1058,9 +1056,10 @@ export default function TechnicianDetailPage() {
   const isAdmin = role === 'admin' || role === 'owner'
 
   // ── Customer info masking ─────────────────────────────────────────────
-  // Masks for ANYONE who is not admin/owner — this covers every role-string
-  // variant ('technician', 'tech', 'member', 'staff', ...).
-  const shouldMaskCustomerInfo = !isAdmin && hideCustomerInfo
+  // Driven purely by the org-level `hide_customer_info` toggle.
+  // When ON, every user (admin included) sees masked name + phone so you
+  // can test from the owner account. Turn the toggle OFF to see raw data.
+  const shouldMaskCustomerInfo = hideCustomerInfo
 
   const maskCustomerName = (name: string | null) => {
     if (!name) return name
@@ -1082,10 +1081,9 @@ export default function TechnicianDetailPage() {
         '[privacy] dialog open — shouldMask =', shouldMaskCustomerInfo,
         '| role =', role,
         '| hideCustomerInfo =', hideCustomerInfo,
-        '| isAdmin =', isAdmin,
       )
     }
-  }, [customerInfoOpen, shouldMaskCustomerInfo, role, hideCustomerInfo, isAdmin])
+  }, [customerInfoOpen, shouldMaskCustomerInfo, role, hideCustomerInfo])
 
   // ── Guards ────────────────────────────────────────────────────────────
   if (loading) {
@@ -1196,7 +1194,6 @@ export default function TechnicianDetailPage() {
                 </div>
               </div>
 
-              {/* Attendance Button just below Status */}
               {role === 'technician' && isOwnProfile && (
                 <div className="flex items-center gap-3">
                   <CalendarDays className="size-4 text-muted-foreground" />
@@ -1220,11 +1217,9 @@ export default function TechnicianDetailPage() {
 
         {/* ═══════════════════════════════════════════════════════════════
             EXPENSES TRACKING SECTION — hidden for technicians
-            (technicians use the dedicated /technician-expenses page)
         ════════════════════════════════════════════════════════════════ */}
         {role !== 'technician' && (
           <>
-            {/* ── Month filter row ──────────────────────────────────── */}
             <div className="flex items-center justify-between gap-3">
               <div className="flex items-center gap-2 min-w-0">
                 <Receipt className="size-4 text-muted-foreground shrink-0" />
@@ -1252,7 +1247,6 @@ export default function TechnicianDetailPage() {
               </div>
             </div>
 
-            {/* ── Summary strip ─────────────────────────────────────── */}
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
               <Card className="border-blue-200 bg-blue-50/50 dark:bg-blue-950/20 dark:border-blue-900">
                 <CardContent className="p-4">
@@ -1302,7 +1296,6 @@ export default function TechnicianDetailPage() {
               </Card>
             </div>
 
-            {/* ── Desktop: Expenses table ───────────────────────────── */}
             <Card className="hidden md:block">
               <CardHeader className="flex flex-row items-center justify-between space-y-0">
                 <div>
@@ -1547,7 +1540,6 @@ export default function TechnicianDetailPage() {
               </CardContent>
             </Card>
 
-            {/* ── Mobile: Expenses section ───────────────────────────── */}
             <div className="flex flex-col gap-3 md:hidden">
               <div className="flex items-center justify-between">
                 <div>
@@ -1759,7 +1751,6 @@ export default function TechnicianDetailPage() {
             JOBS SECTION
         ════════════════════════════════════════════════════════════════ */}
 
-        {/* Desktop jobs table */}
         <Card className="hidden md:block">
           <CardHeader className="flex flex-row items-center justify-between space-y-0">
             <div>
@@ -1836,7 +1827,6 @@ export default function TechnicianDetailPage() {
           </CardContent>
         </Card>
 
-        {/* Mobile jobs cards */}
         <div className="flex flex-col gap-3 md:hidden">
           <div className="flex items-center justify-between">
             <div>
@@ -1894,7 +1884,6 @@ export default function TechnicianDetailPage() {
           )}
         </div>
 
-        {/* ── Desktop Job History ───────────────────────────────────────── */}
         <Card className="hidden md:block">
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
@@ -1979,7 +1968,6 @@ export default function TechnicianDetailPage() {
           </CardContent>
         </Card>
 
-        {/* ── Mobile Job History ────────────────────────────────────────── */}
         <div className="flex flex-col gap-3 md:hidden">
           <div>
             <h2 className="text-base font-semibold flex items-center gap-1.5">
@@ -2052,7 +2040,6 @@ export default function TechnicianDetailPage() {
           )}
         </div>
 
-        {/* ─── FAB for Attendance Scanning ─────────────────────────────── */}
         {role === 'technician' && isOwnProfile && (
           <div className="fixed z-50 right-4 bottom-[84px] md:right-6 md:bottom-6">
             <Button
@@ -2068,7 +2055,6 @@ export default function TechnicianDetailPage() {
 
         {/* ─── Modals ────────────────────────────────────────────────────── */}
 
-        {/* Attendance Calendar Dialog */}
         <Dialog open={attendanceCalendarOpen} onOpenChange={setAttendanceCalendarOpen}>
           <DialogContent className="sm:max-w-md">
             <DialogHeader>
@@ -2083,7 +2069,6 @@ export default function TechnicianDetailPage() {
           </DialogContent>
         </Dialog>
 
-        {/* Attendance Scanner Dialog */}
         <Dialog open={attendanceScannerOpen} onOpenChange={setAttendanceScannerOpen}>
           <DialogContent className="sm:max-w-md">
             <DialogHeader>
@@ -2109,7 +2094,7 @@ export default function TechnicianDetailPage() {
           />
         )}
 
-        {/* ── Customer info popup (masked for technicians when privacy is on) ── */}
+        {/* ── Customer info popup ── */}
         <Dialog open={customerInfoOpen} onOpenChange={setCustomerInfoOpen}>
           <DialogContent className="sm:max-w-md">
             <DialogHeader>
@@ -2188,7 +2173,6 @@ export default function TechnicianDetailPage() {
           </DialogContent>
         </Dialog>
 
-        {/* Give Funds dialog */}
         <Dialog open={fundDialogOpen} onOpenChange={setFundDialogOpen}>
           <DialogContent className="sm:max-w-md">
             <DialogHeader>
@@ -2232,7 +2216,6 @@ export default function TechnicianDetailPage() {
           </DialogContent>
         </Dialog>
 
-        {/* Add Expense dialog */}
         <Dialog open={expenseDialogOpen} onOpenChange={setExpenseDialogOpen}>
           <DialogContent className="sm:max-w-md">
             <DialogHeader>
@@ -2332,7 +2315,6 @@ export default function TechnicianDetailPage() {
           </DialogContent>
         </Dialog>
 
-        {/* Complete Job dialog */}
         <Dialog open={completeDialogOpen} onOpenChange={setCompleteDialogOpen}>
           <DialogContent className="sm:max-w-md">
             <DialogHeader>
@@ -2377,7 +2359,6 @@ export default function TechnicianDetailPage() {
           </DialogContent>
         </Dialog>
 
-        {/* Job photo lightbox */}
         <Dialog open={!!photoModalUrl} onOpenChange={(open) => !open && setPhotoModalUrl(null)}>
           <DialogContent className="max-w-3xl">
             <DialogHeader><DialogTitle>Completed Work Photo</DialogTitle></DialogHeader>
@@ -2385,7 +2366,6 @@ export default function TechnicianDetailPage() {
           </DialogContent>
         </Dialog>
 
-        {/* Receipt lightbox */}
         <Dialog open={!!receiptModalUrl} onOpenChange={(open) => !open && setReceiptModalUrl(null)}>
           <DialogContent className="max-w-2xl">
             <DialogHeader><DialogTitle>Expense Receipt</DialogTitle></DialogHeader>
@@ -2393,7 +2373,6 @@ export default function TechnicianDetailPage() {
           </DialogContent>
         </Dialog>
 
-        {/* Delete job dialog */}
         <AlertDialog open={deleteDialogOpen} onOpenChange={setDeleteDialogOpen}>
           <AlertDialogContent>
             <AlertDialogHeader>
@@ -2411,7 +2390,6 @@ export default function TechnicianDetailPage() {
           </AlertDialogContent>
         </AlertDialog>
 
-        {/* Delete expense dialog */}
         <AlertDialog open={deleteExpenseDialogOpen} onOpenChange={setDeleteExpenseDialogOpen}>
           <AlertDialogContent>
             <AlertDialogHeader>
@@ -2429,7 +2407,6 @@ export default function TechnicianDetailPage() {
           </AlertDialogContent>
         </AlertDialog>
 
-        {/* Log Collection dialog */}
         <Dialog open={collectionDialogOpen} onOpenChange={setCollectionDialogOpen}>
           <DialogContent className="sm:max-w-sm">
             <DialogHeader>
@@ -2502,7 +2479,6 @@ export default function TechnicianDetailPage() {
           </DialogContent>
         </Dialog>
 
-        {/* Delete collection dialog */}
         <AlertDialog open={deleteCollectionDialogOpen} onOpenChange={setDeleteCollectionDialogOpen}>
           <AlertDialogContent>
             <AlertDialogHeader>
