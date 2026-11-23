@@ -151,6 +151,9 @@ export default function TechnicianDetailPage() {
   const [customerInfo, setCustomerInfo] = useState<Customer | null>(null)
   const [customerInfoLoading, setCustomerInfoLoading] = useState(false)
 
+  // ── Customer privacy (loaded from organizations.hide_customer_info) ─────
+  const [hideCustomerInfo, setHideCustomerInfo] = useState(false)
+
   // ── Expenses state (admin/owner only — see /technician-expenses for technicians) ──
   const [funds, setFunds] = useState<TechnicianFund[]>([])
   const [expenses, setExpenses] = useState<TechnicianExpense[]>([])
@@ -262,6 +265,21 @@ export default function TechnicianDetailPage() {
         })
     }
   }, [user?.id])
+
+  // Load "hide customer info" setting from the organization
+  useEffect(() => {
+    if (!currentOrgId) return
+    supabase
+      .from('organizations')
+      .select('hide_customer_info')
+      .eq('id', currentOrgId)
+      .maybeSingle()
+      .then(({ data, error }) => {
+        if (!error && data) {
+          setHideCustomerInfo(data.hide_customer_info ?? false)
+        }
+      })
+  }, [currentOrgId])
 
   useEffect(() => {
     if (currentOrgId && technicianId) {
@@ -1018,6 +1036,22 @@ export default function TechnicianDetailPage() {
 
   const isAdmin = role === 'admin' || role === 'owner'
 
+  // ── Customer info masking (technicians only, when org setting is on) ────
+  const shouldMaskCustomerInfo = role === 'technician' && hideCustomerInfo
+
+  const maskCustomerName = (name: string | null) => {
+    if (!name) return name
+    return shouldMaskCustomerInfo ? 'Customer' : name
+  }
+
+  const maskPhone = (phone: string | null) => {
+    if (!phone) return phone
+    if (!shouldMaskCustomerInfo) return phone
+    const digits = phone.replace(/\D/g, '')
+    if (digits.length < 4) return '+91 xxxxxxxx'
+    return `+91 xxxxxxx${digits.slice(-4)}`
+  }
+
   // ── Guards ────────────────────────────────────────────────────────────
   if (loading) {
     return (
@@ -1732,7 +1766,7 @@ export default function TechnicianDetailPage() {
                         <TableCell className="font-medium">{job.title}</TableCell>
                         <TableCell>{job.assigned_date}</TableCell>
                         <TableCell>{job.due_date || '—'}</TableCell>
-                        <TableCell>{job.customerName || '—'}</TableCell>
+                        <TableCell>{maskCustomerName(job.customerName) || '—'}</TableCell>
                         <TableCell>
                           <span className="text-sm text-muted-foreground line-clamp-2">{job.notes || '—'}</span>
                         </TableCell>
@@ -1800,7 +1834,7 @@ export default function TechnicianDetailPage() {
                       </div>
                       <div className="min-w-0">
                         <CardTitle className="truncate text-sm font-semibold">{job.title}</CardTitle>
-                        <CardDescription className="mt-0.5 truncate text-xs">{job.customerName || 'No customer'}</CardDescription>
+                        <CardDescription className="mt-0.5 truncate text-xs">{maskCustomerName(job.customerName) || 'No customer'}</CardDescription>
                       </div>
                     </div>
                     <Badge className="shrink-0 bg-blue-100 text-blue-800 border-blue-200">Pending</Badge>
@@ -1879,7 +1913,7 @@ export default function TechnicianDetailPage() {
                         <TableRow key={job.id}>
                           <TableCell>{job.completedDate || '—'}</TableCell>
                           <TableCell className="font-medium">{job.title}</TableCell>
-                          <TableCell>{job.customerName || '—'}</TableCell>
+                          <TableCell>{maskCustomerName(job.customerName) || '—'}</TableCell>
                           <TableCell>
                             <Badge variant="outline" className="text-xs font-normal">{getSourceBadgeLabel(job.source)}</Badge>
                           </TableCell>
@@ -1960,7 +1994,7 @@ export default function TechnicianDetailPage() {
                       </div>
                       <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 mt-0.5 text-xs text-muted-foreground">
                         <span>{job.completedDate || '—'}</span>
-                        {job.customerName && (<><span className="opacity-40">•</span><span className="truncate">{job.customerName}</span></>)}
+                        {maskCustomerName(job.customerName) && (<><span className="opacity-40">•</span><span className="truncate">{maskCustomerName(job.customerName)}</span></>)}
                       </div>
                       {job.notes && <p className="text-xs text-muted-foreground mt-1 line-clamp-2 italic">{job.notes}</p>}
                       {job.photoUrl && (
@@ -2058,10 +2092,12 @@ export default function TechnicianDetailPage() {
                 <div className="flex items-center gap-3 pb-2 border-b border-border">
                   <div className="flex size-11 shrink-0 items-center justify-center rounded-full bg-primary/10">
                     <span className="text-base font-semibold text-primary">
-                      {customerInfo.name.charAt(0).toUpperCase()}
+                      {shouldMaskCustomerInfo ? 'C' : customerInfo.name.charAt(0).toUpperCase()}
                     </span>
                   </div>
-                  <p className="text-lg font-semibold text-foreground">{customerInfo.name}</p>
+                  <p className={`text-lg font-semibold ${shouldMaskCustomerInfo ? 'text-muted-foreground italic' : 'text-foreground'}`}>
+                    {maskCustomerName(customerInfo.name)}
+                  </p>
                 </div>
 
                 <div className="flex items-start gap-3">
@@ -2072,9 +2108,9 @@ export default function TechnicianDetailPage() {
                     <p className="text-[10px] text-muted-foreground uppercase tracking-wide">Phone</p>
                     <a
                       href={`tel:${customerInfo.phone}`}
-                      className="font-medium text-primary hover:underline text-sm"
+                      className={`font-medium hover:underline text-sm ${shouldMaskCustomerInfo ? 'text-muted-foreground font-mono' : 'text-primary'}`}
                     >
-                      {customerInfo.phone}
+                      {maskPhone(customerInfo.phone)}
                     </a>
                   </div>
                 </div>
