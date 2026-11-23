@@ -41,6 +41,7 @@ import {
   CalendarIcon, X, ScanBarcode, Camera, Loader2,
   Wallet, Receipt, IndianRupee, TrendingDown, TrendingUp,
   ImageIcon, MapPin, StickyNote, QrCode, CalendarDays, HandCoins,
+  Lock,
 } from 'lucide-react'
 import { toast } from 'sonner'
 import { AddTechnicianJobModal } from '@/components/add-technician-job-modal'
@@ -113,7 +114,7 @@ const PAYMENT_MODES = ['Cash', 'UPI', 'Cheque', 'Bank Transfer', 'Other']
 export default function TechnicianDetailPage() {
   const router = useRouter()
   const params = useParams()
-  const { user, role } = useAuth()
+  const { user, role, orgId: authOrgId } = useAuth()
   const technicianId = params.id as string
 
   // ── Core state ──────────────────────────────────────────────────────────
@@ -238,17 +239,18 @@ export default function TechnicianDetailPage() {
     () => filteredExpenses.reduce((sum, e) => sum + Number(e.amount), 0),
     [filteredExpenses]
   )
-  // Only unreceived collections count — once owner marks received, it's settled
   const totalCollected = useMemo(
     () => filteredCollections.filter((c) => !c.received_at).reduce((sum, c) => sum + Number(c.amount), 0),
     [filteredCollections]
   )
-  // Balance = what the technician currently holds:
-  // (funds from company + unreceived cash from customers) - expenses spent
   const balance = totalFundsGiven + totalCollected - totalSpent
 
-  // ── Org ID loader ───────────────────────────────────────────────────────
+  // ── Org ID loader (fallback if auth context doesn't provide it) ─────────
   useEffect(() => {
+    if (authOrgId) {
+      setCurrentOrgId(authOrgId)
+      return
+    }
     if (user?.id) {
       supabase
         .from('memberships')
@@ -264,22 +266,28 @@ export default function TechnicianDetailPage() {
           }
         })
     }
-  }, [user?.id])
+  }, [user?.id, authOrgId])
 
-  // Load "hide customer info" setting from the organization
+  // ── Load "hide customer info" setting from organizations ────────────────
+  // Runs on mount AND whenever currentOrgId or authOrgId becomes available.
   useEffect(() => {
-    if (!currentOrgId) return
+    const oid = currentOrgId || authOrgId
+    if (!oid) return
     supabase
       .from('organizations')
       .select('hide_customer_info')
-      .eq('id', currentOrgId)
+      .eq('id', oid)
       .maybeSingle()
       .then(({ data, error }) => {
-        if (!error && data) {
-          setHideCustomerInfo(data.hide_customer_info ?? false)
+        if (error) {
+          console.warn('[privacy] failed to load hide_customer_info:', error.message)
+          return
         }
+        const val = data?.hide_customer_info ?? false
+        console.log('[privacy] hide_customer_info loaded =', val)
+        setHideCustomerInfo(val)
       })
-  }, [currentOrgId])
+  }, [currentOrgId, authOrgId])
 
   useEffect(() => {
     if (currentOrgId && technicianId) {
@@ -301,7 +309,6 @@ export default function TechnicianDetailPage() {
             }
             setIsOwnProfile(data.linked_user_id === user.id)
             loadTechnicianDetails()
-            // Note: expenses not loaded for technicians — they use /technician-expenses
           })
       } else {
         loadTechnicianDetails()
@@ -491,13 +498,27 @@ export default function TechnicianDetailPage() {
     }
   }
 
-  // ── Customer info popup ────────────────────────────────────────────────
+  // ── Customer info popup — ALWAYS re-fetch the privacy flag first ────────
   const openCustomerInfo = async (customerId: string) => {
     if (!currentOrgId) return
     setCustomerInfoOpen(true)
     setCustomerInfoLoading(true)
     setCustomerInfo(null)
     try {
+      // Belt & braces: pull the latest privacy flag from the org before showing
+      const { data: orgRow, error: orgErr } = await supabase
+        .from('organizations')
+        .select('hide_customer_info')
+        .eq('id', currentOrgId)
+        .maybeSingle()
+      if (orgErr) {
+        console.warn('[privacy] refetch failed:', orgErr.message)
+      } else if (orgRow) {
+        const val = orgRow.hide_customer_info ?? false
+        console.log('[privacy] dialog open — hide_customer_info =', val, 'role =', role)
+        setHideCustomerInfo(val)
+      }
+
       const { data, error } = await supabase
         .from('customers')
         .select('*')
@@ -1036,8 +1057,10 @@ export default function TechnicianDetailPage() {
 
   const isAdmin = role === 'admin' || role === 'owner'
 
-  // ── Customer info masking (technicians only, when org setting is on) ────
-  const shouldMaskCustomerInfo = role === 'technician' && hideCustomerInfo
+  // ── Customer info masking ─────────────────────────────────────────────
+  // Masks for ANYONE who is not admin/owner — this covers every role-string
+  // variant ('technician', 'tech', 'member', 'staff', ...).
+  const shouldMaskCustomerInfo = !isAdmin && hideCustomerInfo
 
   const maskCustomerName = (name: string | null) => {
     if (!name) return name
@@ -1051,6 +1074,18 @@ export default function TechnicianDetailPage() {
     if (digits.length < 4) return '+91 xxxxxxxx'
     return `+91 xxxxxxx${digits.slice(-4)}`
   }
+
+  // Debug log so you can verify in DevTools what the dialog is deciding
+  useEffect(() => {
+    if (customerInfoOpen) {
+      console.log(
+        '[privacy] dialog open — shouldMask =', shouldMaskCustomerInfo,
+        '| role =', role,
+        '| hideCustomerInfo =', hideCustomerInfo,
+        '| isAdmin =', isAdmin,
+      )
+    }
+  }, [customerInfoOpen, shouldMaskCustomerInfo, role, hideCustomerInfo, isAdmin])
 
   // ── Guards ────────────────────────────────────────────────────────────
   if (loading) {
@@ -2074,13 +2109,19 @@ export default function TechnicianDetailPage() {
           />
         )}
 
-        {/* Customer info popup */}
+        {/* ── Customer info popup (masked for technicians when privacy is on) ── */}
         <Dialog open={customerInfoOpen} onOpenChange={setCustomerInfoOpen}>
           <DialogContent className="sm:max-w-md">
             <DialogHeader>
               <DialogTitle className="flex items-center gap-2">
                 <Phone className="size-5 text-primary" />
                 Customer Details
+                {shouldMaskCustomerInfo && (
+                  <span className="ml-2 inline-flex items-center gap-1 rounded-md bg-amber-100 px-2 py-0.5 text-[10px] font-medium text-amber-800">
+                    <Lock className="size-3" />
+                    Privacy mode
+                  </span>
+                )}
               </DialogTitle>
             </DialogHeader>
             {customerInfoLoading || !customerInfo ? (
