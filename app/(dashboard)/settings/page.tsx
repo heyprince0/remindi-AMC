@@ -6,13 +6,14 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { Switch } from "@/components/ui/switch"
 import { useRouter } from "next/navigation"
 import { useAuth } from "@/lib/auth-context"
 import { supabase, type Profile, signOut } from "@/lib/supabase"
 import {
   Save, LogOut, Languages, Building2, SlidersHorizontal,
   User, ChevronRight, ChevronLeft, CheckCircle2, Loader2,
-  AlertCircle, QrCode,
+  AlertCircle, QrCode, Shield, EyeOff,
 } from "lucide-react"
 import { toast } from "sonner"
 import { CompanyProfileSettings } from "./company-profile"
@@ -29,7 +30,8 @@ const SERVICE_TYPES = [
   'Pest Control', 'Generator', 'Fire Safety', 'UPS', 'Other'
 ]
 
-type Tab = "company" | "preferences" | "attendance" | "account"
+// ── "security" added between attendance and account ──────────────────────────
+type Tab = "company" | "preferences" | "attendance" | "security" | "account"
 
 const TABS: {
   id: Tab
@@ -64,6 +66,14 @@ const TABS: {
     iconColor: "text-orange-600 dark:text-orange-400",
   },
   {
+    id: "security",
+    label: "Security",
+    description: "Customer privacy & data access",
+    icon: <Shield className="size-5" />,
+    iconBg: "bg-red-100 dark:bg-red-900/30",
+    iconColor: "text-red-600 dark:text-red-400",
+  },
+  {
     id: "account",
     label: "Account",
     description: "Personal info & logout",
@@ -91,6 +101,10 @@ export default function SettingsPage() {
   const [savingLang, setSavingLang] = useState(false)
   const [savingServices, setSavingServices] = useState(false)
   const [loggingOut, setLoggingOut] = useState(false)
+
+  // ── Security settings state ───────────────────────────────────────────────
+  const [hideCustomerInfo, setHideCustomerInfo] = useState(false)
+  const [savingHide, setSavingHide] = useState(false)
 
   useEffect(() => {
     const isDesktop = window.innerWidth >= 768
@@ -153,6 +167,24 @@ export default function SettingsPage() {
     loadProfile()
   }, [user?.id])
 
+  // ── Load security setting from organizations table ────────────────────────
+  useEffect(() => {
+    const loadOrgSecurity = async () => {
+      if (!orgId) return
+      const { data, error } = await supabase
+        .from('organizations')
+        .select('hide_customer_info')
+        .eq('id', orgId)
+        .maybeSingle()
+      if (!error && data) {
+        setHideCustomerInfo(data.hide_customer_info ?? false)
+      }
+    }
+    loadOrgSecurity()
+  }, [orgId])
+
+  // ── Handlers ──────────────────────────────────────────────────────────────
+
   const handleSaveProfile = async () => {
     if (!user?.id) return
     setSaving(true)
@@ -211,6 +243,28 @@ export default function SettingsPage() {
     }
   }
 
+  // ── Save security toggle to organizations table ───────────────────────────
+  const handleSaveHideCustomerInfo = async () => {
+    if (!orgId) return
+    setSavingHide(true)
+    try {
+      const { error } = await supabase
+        .from('organizations')
+        .update({ hide_customer_info: hideCustomerInfo })
+        .eq('id', orgId)
+      if (error) throw error
+      toast.success(
+        hideCustomerInfo
+          ? 'Customer info is now hidden from technicians'
+          : 'Customer info is now visible to technicians'
+      )
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Failed to save security settings')
+    } finally {
+      setSavingHide(false)
+    }
+  }
+
   const toggleService = (service: string) => {
     setSelectedServices(prev =>
       prev.includes(service) ? prev.filter(s => s !== service) : [...prev, service]
@@ -232,6 +286,8 @@ export default function SettingsPage() {
   // ── Tab content renderer ──────────────────────────────────────────────────
 
   function renderTabContent(tab: Tab) {
+
+    // ── COMPANY TAB ───────────────────────────────────────────────────────
     if (tab === "company") {
       return (
         <div className="flex flex-col gap-6">
@@ -241,6 +297,7 @@ export default function SettingsPage() {
       )
     }
 
+    // ── PREFERENCES TAB ───────────────────────────────────────────────────
     if (tab === "preferences") {
       return (
         <div className="flex flex-col gap-6">
@@ -316,7 +373,7 @@ export default function SettingsPage() {
       )
     }
 
-    // ── ATTENDANCE QR TAB (NEW) ───────────────────────────────────────────
+    // ── ATTENDANCE QR TAB ─────────────────────────────────────────────────
     if (tab === "attendance") {
       return (
         <div className="flex flex-col gap-6">
@@ -375,6 +432,106 @@ export default function SettingsPage() {
       )
     }
 
+    // ── SECURITY TAB (NEW) ────────────────────────────────────────────────
+    if (tab === "security") {
+      return (
+        <div className="flex flex-col gap-6">
+
+          {/* Customer Privacy card */}
+          <Card>
+            <CardHeader className="pb-3">
+              <CardTitle className="text-base flex items-center gap-2">
+                <EyeOff className="size-4" />
+                Customer Privacy
+              </CardTitle>
+              <CardDescription className="text-xs">
+                Control what information technicians can see about your customers.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-5">
+
+              {/* Toggle row */}
+              <div className="flex items-start justify-between gap-4 rounded-xl border border-border bg-muted/30 p-4">
+                <div className="space-y-1">
+                  <p className="text-sm font-medium text-foreground">
+                    Hide customer info from technicians
+                  </p>
+                  <p className="text-xs text-muted-foreground leading-relaxed">
+                    When turned on, technicians will see a masked customer name and a
+                    masked phone number on their assigned jobs — only the last 4 digits
+                    of the phone are visible. They can still tap the Call button to dial.
+                  </p>
+                </div>
+                <Switch
+                  checked={hideCustomerInfo}
+                  onCheckedChange={setHideCustomerInfo}
+                  className="mt-0.5 shrink-0"
+                />
+              </div>
+
+              {/* Live preview */}
+              <div className="rounded-xl border border-dashed border-border bg-muted/20 p-4 space-y-3">
+                <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">
+                  Preview — what a technician sees
+                </p>
+                <div className="flex flex-col gap-2 text-sm">
+                  <div className="flex items-center gap-3">
+                    <span className="w-20 text-xs text-muted-foreground shrink-0">Customer</span>
+                    <span className={cn(
+                      "font-medium transition-colors",
+                      hideCustomerInfo ? "text-muted-foreground italic" : "text-foreground"
+                    )}>
+                      {hideCustomerInfo ? "Customer" : "Ramesh Kumar"}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-3 flex-wrap">
+                    <span className="w-20 text-xs text-muted-foreground shrink-0">Phone</span>
+                    <span className={cn(
+                      "font-mono font-medium transition-colors",
+                      hideCustomerInfo ? "text-muted-foreground" : "text-foreground"
+                    )}>
+                      {hideCustomerInfo ? "+91 xxxxxxx3210" : "+91 9876543210"}
+                    </span>
+                    {hideCustomerInfo && (
+                      <span className="inline-flex items-center gap-1 rounded-lg bg-primary px-2 py-0.5 text-xs font-medium text-primary-foreground">
+                        Call button shown
+                      </span>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              <Button
+                onClick={handleSaveHideCustomerInfo}
+                disabled={savingHide}
+                className="w-full sm:w-auto"
+              >
+                {savingHide
+                  ? <Loader2 className="mr-2 size-4 animate-spin" />
+                  : <Save className="mr-2 size-4" />}
+                {savingHide ? 'Saving…' : 'Save Security Settings'}
+              </Button>
+            </CardContent>
+          </Card>
+
+          {/* Info note */}
+          <Card className="border-dashed">
+            <CardContent className="py-4">
+              <div className="flex items-start gap-2 text-xs text-muted-foreground">
+                <Shield className="size-3.5 mt-0.5 shrink-0 text-red-500" />
+                <span>
+                  This setting applies to all technician-role users in your organisation.
+                  Admins always see full customer details regardless of this setting.
+                </span>
+              </div>
+            </CardContent>
+          </Card>
+
+        </div>
+      )
+    }
+
+    // ── ACCOUNT TAB ───────────────────────────────────────────────────────
     if (tab === "account") {
       return (
         <div className="flex flex-col gap-6">
