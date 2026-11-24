@@ -51,8 +51,6 @@ import { TechnicianAttendanceScanner } from '@/components/technician-attendance-
 import { TechnicianAttendanceCalendar } from '@/components/technician-attendance-calendar'
 
 // ─── Phone masking utility ───────────────────────────────────────────────────
-// Used when hide_customer_info = true and the viewer is a technician.
-// "+91 9876543210" → "+91 xxxxxxx3210"
 function maskPhone(phone: string, visibleDigits = 4): string {
   if (!phone) return ''
   const raw = phone.trim()
@@ -172,7 +170,7 @@ export default function TechnicianDetailPage() {
   const [customerInfo, setCustomerInfo] = useState<Customer | null>(null)
   const [customerInfoLoading, setCustomerInfoLoading] = useState(false)
 
-  // ── Expenses state (admin/owner only — see /technician-expenses for technicians) ──
+  // ── Expenses state (admin/owner only) ───────────────────────────────────
   const [funds, setFunds] = useState<TechnicianFund[]>([])
   const [expenses, setExpenses] = useState<TechnicianExpense[]>([])
   const [loadingExpenses, setLoadingExpenses] = useState(false)
@@ -205,7 +203,7 @@ export default function TechnicianDetailPage() {
   // Receipt lightbox
   const [receiptModalUrl, setReceiptModalUrl] = useState<string | null>(null)
 
-  // ── Collections state ────────────────────────────────────────────────
+  // ── Collections state ───────────────────────────────────────────────────
   const [collections, setCollections] = useState<TechnicianCollection[]>([])
   const [collectionDialogOpen, setCollectionDialogOpen] = useState(false)
   const [collectionAmount, setCollectionAmount] = useState('')
@@ -218,8 +216,6 @@ export default function TechnicianDetailPage() {
   const [deletingCollection, setDeletingCollection] = useState(false)
 
   // ── Customer privacy setting ─────────────────────────────────────────────
-  // Fetched from organizations.hide_customer_info.
-  // When true AND the viewer is a technician, customer names and phones are masked.
   const [hideCustomerInfo, setHideCustomerInfo] = useState(false)
 
   // ── Month filter helpers ────────────────────────────────────────────────
@@ -1053,9 +1049,8 @@ export default function TechnicianDetailPage() {
 
   const isAdmin = role === 'admin' || role === 'owner'
 
-  // ── Privacy flag: true only when setting is ON and viewer is a technician ──
-  // Admins always see full customer data regardless of this setting.
-  const privacyOn = hideCustomerInfo && role === 'technician'
+  // ── Privacy flag: driven purely by the org setting ──────────────────────
+  const privacyOn = hideCustomerInfo
 
   // ── Guards ────────────────────────────────────────────────────────────
   if (loading) {
@@ -1166,7 +1161,6 @@ export default function TechnicianDetailPage() {
                 </div>
               </div>
 
-              {/* Attendance Button just below Status */}
               {role === 'technician' && isOwnProfile && (
                 <div className="flex items-center gap-3">
                   <CalendarDays className="size-4 text-muted-foreground" />
@@ -1193,7 +1187,6 @@ export default function TechnicianDetailPage() {
         ════════════════════════════════════════════════════════════════ */}
         {role !== 'technician' && (
           <>
-            {/* ── Month filter row ──────────────────────────────────── */}
             <div className="flex items-center justify-between gap-3">
               <div className="flex items-center gap-2 min-w-0">
                 <Receipt className="size-4 text-muted-foreground shrink-0" />
@@ -1221,7 +1214,6 @@ export default function TechnicianDetailPage() {
               </div>
             </div>
 
-            {/* ── Summary strip ─────────────────────────────────────── */}
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
               <Card className="border-blue-200 bg-blue-50/50 dark:bg-blue-950/20 dark:border-blue-900">
                 <CardContent className="p-4">
@@ -1271,7 +1263,6 @@ export default function TechnicianDetailPage() {
               </Card>
             </div>
 
-            {/* ── Desktop: Expenses table ───────────────────────────── */}
             <Card className="hidden md:block">
               <CardHeader className="flex flex-row items-center justify-between space-y-0">
                 <div>
@@ -1516,7 +1507,6 @@ export default function TechnicianDetailPage() {
               </CardContent>
             </Card>
 
-            {/* ── Mobile: Expenses section ───────────────────────────── */}
             <div className="flex flex-col gap-3 md:hidden">
               <div className="flex items-center justify-between">
                 <div>
@@ -1728,7 +1718,6 @@ export default function TechnicianDetailPage() {
             JOBS SECTION
         ════════════════════════════════════════════════════════════════ */}
 
-        {/* Desktop jobs table */}
         <Card className="hidden md:block">
           <CardHeader className="flex flex-row items-center justify-between space-y-0">
             <div>
@@ -1770,7 +1759,6 @@ export default function TechnicianDetailPage() {
                         <TableCell className="font-medium">{job.title}</TableCell>
                         <TableCell>{job.assigned_date}</TableCell>
                         <TableCell>{job.due_date || '—'}</TableCell>
-                        {/* ── Customer name masked when privacyOn ── */}
                         <TableCell>{privacyOn ? 'Customer' : (job.customerName || '—')}</TableCell>
                         <TableCell>
                           <span className="text-sm text-muted-foreground line-clamp-2">{job.notes || '—'}</span>
@@ -1806,7 +1794,6 @@ export default function TechnicianDetailPage() {
           </CardContent>
         </Card>
 
-        {/* Mobile jobs cards */}
         <div className="flex flex-col gap-3 md:hidden">
           <div className="flex items-center justify-between">
             <div>
@@ -1839,7 +1826,6 @@ export default function TechnicianDetailPage() {
                       </div>
                       <div className="min-w-0">
                         <CardTitle className="truncate text-sm font-semibold">{job.title}</CardTitle>
-                        {/* ── Customer name masked when privacyOn ── */}
                         <CardDescription className="mt-0.5 truncate text-xs">
                           {privacyOn ? 'Customer' : (job.customerName || 'No customer')}
                         </CardDescription>
@@ -1867,7 +1853,6 @@ export default function TechnicianDetailPage() {
           )}
         </div>
 
-        {/* ── Desktop Job History ───────────────────────────────────────── */}
         <Card className="hidden md:block">
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
@@ -1921,7 +1906,6 @@ export default function TechnicianDetailPage() {
                         <TableRow key={job.id}>
                           <TableCell>{job.completedDate || '—'}</TableCell>
                           <TableCell className="font-medium">{job.title}</TableCell>
-                          {/* ── Customer name masked in history when privacyOn ── */}
                           <TableCell>{privacyOn ? 'Customer' : (job.customerName || '—')}</TableCell>
                           <TableCell>
                             <Badge variant="outline" className="text-xs font-normal">{getSourceBadgeLabel(job.source)}</Badge>
@@ -1953,7 +1937,6 @@ export default function TechnicianDetailPage() {
           </CardContent>
         </Card>
 
-        {/* ── Mobile Job History ────────────────────────────────────────── */}
         <div className="flex flex-col gap-3 md:hidden">
           <div>
             <h2 className="text-base font-semibold flex items-center gap-1.5">
@@ -2003,7 +1986,6 @@ export default function TechnicianDetailPage() {
                       </div>
                       <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 mt-0.5 text-xs text-muted-foreground">
                         <span>{job.completedDate || '—'}</span>
-                        {/* ── Customer name masked in mobile history when privacyOn ── */}
                         {job.customerName && (
                           <>
                             <span className="opacity-40">•</span>
@@ -2048,7 +2030,6 @@ export default function TechnicianDetailPage() {
 
         {/* ─── Modals ────────────────────────────────────────────────────── */}
 
-        {/* Attendance Calendar Dialog */}
         <Dialog open={attendanceCalendarOpen} onOpenChange={setAttendanceCalendarOpen}>
           <DialogContent className="sm:max-w-md">
             <DialogHeader>
@@ -2063,7 +2044,6 @@ export default function TechnicianDetailPage() {
           </DialogContent>
         </Dialog>
 
-        {/* Attendance Scanner Dialog */}
         <Dialog open={attendanceScannerOpen} onOpenChange={setAttendanceScannerOpen}>
           <DialogContent className="sm:max-w-md">
             <DialogHeader>
@@ -2091,11 +2071,11 @@ export default function TechnicianDetailPage() {
 
         {/* ══════════════════════════════════════════════════════════════
             CUSTOMER INFO DIALOG
-            When privacyOn (hide_customer_info=true AND role=technician):
+            When privacyOn:
               • Name  → "Customer"
-              • Phone → masked (last 4 digits only) + Call button
-              • Address → hidden entirely
-              • Notes   → hidden entirely
+              • Phone → masked + big Call button
+              • Address → hidden
+              • Notes   → hidden
         ═══════════════════════════════════════════════════════════════ */}
         <Dialog open={customerInfoOpen} onOpenChange={setCustomerInfoOpen}>
           <DialogContent className="sm:max-w-md">
@@ -2132,19 +2112,28 @@ export default function TechnicianDetailPage() {
                   <div className="flex-1 min-w-0">
                     <p className="text-[10px] text-muted-foreground uppercase tracking-wide">Phone</p>
                     {privacyOn ? (
-                      /* Masked: show obscured number + a working Call button */
-                      <div className="flex items-center gap-2 mt-0.5 flex-wrap">
-                        <span className="font-mono text-sm text-muted-foreground tracking-wider">
-                          {maskPhone(customerInfo.phone)}
-                        </span>
+                      /* Masked: big, obvious Call button below the obscured number */
+                      <div className="mt-1 space-y-3">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="font-mono text-base font-medium text-foreground tracking-wider">
+                            {maskPhone(customerInfo.phone)}
+                          </span>
+                          <span className="inline-flex items-center gap-1 rounded-md bg-amber-100 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-amber-800">
+                            <EyeOff className="size-3" />
+                            Hidden
+                          </span>
+                        </div>
                         <a
                           href={`tel:${customerInfo.phone}`}
                           onClick={(e) => e.stopPropagation()}
-                          className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-3 py-1 text-xs font-medium text-primary-foreground hover:bg-primary/90 transition-colors"
+                          className="flex w-full items-center justify-center gap-2.5 rounded-xl bg-primary px-4 py-3.5 text-base font-semibold text-primary-foreground shadow-md hover:bg-primary/90 active:scale-[0.98] transition-all"
                         >
-                          <Phone className="size-3" />
-                          Call
+                          <Phone className="size-5" />
+                          Call Customer
                         </a>
+                        <p className="text-[11px] text-center text-muted-foreground">
+                          Your call will reach the customer directly
+                        </p>
                       </div>
                     ) : (
                       /* Full number shown to admins */
@@ -2184,7 +2173,7 @@ export default function TechnicianDetailPage() {
                   </div>
                 )}
 
-                {/* ── Privacy note shown to technician ── */}
+                {/* ── Privacy note ── */}
                 {privacyOn && (
                   <div className="flex items-center gap-2 rounded-lg border border-dashed border-border bg-muted/30 px-3 py-2.5">
                     <EyeOff className="size-3.5 shrink-0 text-muted-foreground" />
