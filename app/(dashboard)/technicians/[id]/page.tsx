@@ -41,7 +41,7 @@ import {
   CalendarIcon, X, ScanBarcode, Camera, Loader2,
   Wallet, Receipt, IndianRupee, TrendingDown, TrendingUp,
   ImageIcon, MapPin, StickyNote, QrCode, CalendarDays, HandCoins,
-  EyeOff,
+  EyeOff, Tag, Cpu,
 } from 'lucide-react'
 import { toast } from 'sonner'
 import { AddTechnicianJobModal } from '@/components/add-technician-job-modal'
@@ -170,7 +170,7 @@ export default function TechnicianDetailPage() {
   const [customerInfo, setCustomerInfo] = useState<Customer | null>(null)
   const [customerInfoLoading, setCustomerInfoLoading] = useState(false)
 
-  // ── Expenses state (admin/owner only) ───────────────────────────────────
+  // ── Expenses state ─────────────────────────────────────────────────────
   const [funds, setFunds] = useState<TechnicianFund[]>([])
   const [expenses, setExpenses] = useState<TechnicianExpense[]>([])
   const [loadingExpenses, setLoadingExpenses] = useState(false)
@@ -1049,7 +1049,7 @@ export default function TechnicianDetailPage() {
 
   const isAdmin = role === 'admin' || role === 'owner'
 
-  // ── Privacy flag: driven purely by the org setting ──────────────────────
+  // ── Privacy flag: only masks the PHONE. Name, address, notes, brand, machine_name are always visible.
   const privacyOn = hideCustomerInfo
 
   // ── Guards ────────────────────────────────────────────────────────────
@@ -1759,7 +1759,7 @@ export default function TechnicianDetailPage() {
                         <TableCell className="font-medium">{job.title}</TableCell>
                         <TableCell>{job.assigned_date}</TableCell>
                         <TableCell>{job.due_date || '—'}</TableCell>
-                        <TableCell>{privacyOn ? 'Customer' : (job.customerName || '—')}</TableCell>
+                        <TableCell>{job.customerName || '—'}</TableCell>
                         <TableCell>
                           <span className="text-sm text-muted-foreground line-clamp-2">{job.notes || '—'}</span>
                         </TableCell>
@@ -1826,9 +1826,7 @@ export default function TechnicianDetailPage() {
                       </div>
                       <div className="min-w-0">
                         <CardTitle className="truncate text-sm font-semibold">{job.title}</CardTitle>
-                        <CardDescription className="mt-0.5 truncate text-xs">
-                          {privacyOn ? 'Customer' : (job.customerName || 'No customer')}
-                        </CardDescription>
+                        <CardDescription className="mt-0.5 truncate text-xs">{job.customerName || 'No customer'}</CardDescription>
                       </div>
                     </div>
                     <Badge className="shrink-0 bg-blue-100 text-blue-800 border-blue-200">Pending</Badge>
@@ -1906,7 +1904,7 @@ export default function TechnicianDetailPage() {
                         <TableRow key={job.id}>
                           <TableCell>{job.completedDate || '—'}</TableCell>
                           <TableCell className="font-medium">{job.title}</TableCell>
-                          <TableCell>{privacyOn ? 'Customer' : (job.customerName || '—')}</TableCell>
+                          <TableCell>{job.customerName || '—'}</TableCell>
                           <TableCell>
                             <Badge variant="outline" className="text-xs font-normal">{getSourceBadgeLabel(job.source)}</Badge>
                           </TableCell>
@@ -1989,7 +1987,7 @@ export default function TechnicianDetailPage() {
                         {job.customerName && (
                           <>
                             <span className="opacity-40">•</span>
-                            <span className="truncate">{privacyOn ? 'Customer' : job.customerName}</span>
+                            <span className="truncate">{job.customerName}</span>
                           </>
                         )}
                       </div>
@@ -2071,11 +2069,8 @@ export default function TechnicianDetailPage() {
 
         {/* ══════════════════════════════════════════════════════════════
             CUSTOMER INFO DIALOG
-            When privacyOn:
-              • Name  → "Customer"
-              • Phone → masked + big Call button
-              • Address → hidden
-              • Notes   → hidden
+            Only the PHONE is masked when privacy is ON.
+            Name, address, notes, brand, machine_name are always visible.
         ═══════════════════════════════════════════════════════════════ */}
         <Dialog open={customerInfoOpen} onOpenChange={setCustomerInfoOpen}>
           <DialogContent className="sm:max-w-md">
@@ -2092,19 +2087,19 @@ export default function TechnicianDetailPage() {
             ) : (
               <div className="space-y-4">
 
-                {/* ── Avatar + name ── */}
+                {/* ── Avatar + name (always visible) ── */}
                 <div className="flex items-center gap-3 pb-2 border-b border-border">
                   <div className="flex size-11 shrink-0 items-center justify-center rounded-full bg-primary/10">
                     <span className="text-base font-semibold text-primary">
-                      {privacyOn ? 'C' : customerInfo.name.charAt(0).toUpperCase()}
+                      {customerInfo.name.charAt(0).toUpperCase()}
                     </span>
                   </div>
                   <p className="text-lg font-semibold text-foreground">
-                    {privacyOn ? 'Customer' : customerInfo.name}
+                    {customerInfo.name}
                   </p>
                 </div>
 
-                {/* ── Phone ── */}
+                {/* ── Phone (masked when privacyOn) ── */}
                 <div className="flex items-start gap-3">
                   <div className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-muted">
                     <Phone className="size-3.5 text-muted-foreground" />
@@ -2112,11 +2107,10 @@ export default function TechnicianDetailPage() {
                   <div className="flex-1 min-w-0">
                     <p className="text-[10px] text-muted-foreground uppercase tracking-wide">Phone</p>
                     {privacyOn ? (
-                      /* Masked: big, obvious Call button below the obscured number */
                       <div className="mt-1 space-y-3">
                         <div className="flex items-center gap-2 flex-wrap">
                           <span className="font-mono text-base font-medium text-foreground tracking-wider">
-                            {maskPhone(customerInfo.phone)}
+                            {maskPhone(customerInfo.phone || '')}
                           </span>
                           <span className="inline-flex items-center gap-1 rounded-md bg-amber-100 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-amber-800">
                             <EyeOff className="size-3" />
@@ -2136,7 +2130,6 @@ export default function TechnicianDetailPage() {
                         </p>
                       </div>
                     ) : (
-                      /* Full number shown to admins */
                       <a
                         href={`tel:${customerInfo.phone}`}
                         className="font-medium text-primary hover:underline text-sm"
@@ -2147,8 +2140,8 @@ export default function TechnicianDetailPage() {
                   </div>
                 </div>
 
-                {/* ── Address — hidden when privacyOn ── */}
-                {!privacyOn && customerInfo.address && (
+                {/* ── Address (always visible) ── */}
+                {customerInfo.address && (
                   <div className="flex items-start gap-3">
                     <div className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-muted">
                       <MapPin className="size-3.5 text-muted-foreground" />
@@ -2160,8 +2153,36 @@ export default function TechnicianDetailPage() {
                   </div>
                 )}
 
-                {/* ── Notes — hidden when privacyOn ── */}
-                {!privacyOn && customerInfo.notes && (
+                {/* ── Brand + Machine Name (always visible, if present) ── */}
+                {((customerInfo as any).brand || (customerInfo as any).machine_name) && (
+                  <div className="grid grid-cols-2 gap-3">
+                    {(customerInfo as any).brand && (
+                      <div className="flex items-start gap-3">
+                        <div className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-muted mt-0.5">
+                          <Tag className="size-3.5 text-muted-foreground" />
+                        </div>
+                        <div>
+                          <p className="text-[10px] text-muted-foreground uppercase tracking-wide">Brand</p>
+                          <p className="font-medium text-foreground text-sm">{(customerInfo as any).brand}</p>
+                        </div>
+                      </div>
+                    )}
+                    {(customerInfo as any).machine_name && (
+                      <div className="flex items-start gap-3">
+                        <div className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-muted mt-0.5">
+                          <Cpu className="size-3.5 text-muted-foreground" />
+                        </div>
+                        <div>
+                          <p className="text-[10px] text-muted-foreground uppercase tracking-wide">Machine Name</p>
+                          <p className="font-medium text-foreground text-sm">{(customerInfo as any).machine_name}</p>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* ── Notes (always visible) ── */}
+                {customerInfo.notes && (
                   <div className="flex items-start gap-3">
                     <div className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-muted">
                       <StickyNote className="size-3.5 text-muted-foreground" />
@@ -2173,12 +2194,12 @@ export default function TechnicianDetailPage() {
                   </div>
                 )}
 
-                {/* ── Privacy note ── */}
+                {/* ── Phone-hidden notice (only when privacyOn) ── */}
                 {privacyOn && (
                   <div className="flex items-center gap-2 rounded-lg border border-dashed border-border bg-muted/30 px-3 py-2.5">
                     <EyeOff className="size-3.5 shrink-0 text-muted-foreground" />
                     <p className="text-xs text-muted-foreground">
-                      Customer details are hidden by your admin.
+                      Phone number is hidden by your admin. Use the Call button above to reach the customer.
                     </p>
                   </div>
                 )}
