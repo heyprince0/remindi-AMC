@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>About Remindi | Our Story & Founder</title>
+  <meta name="description" content="Learn why Remindi was built, our mission to simplify service business management, and meet founder Prakash Jadhav (Prince)." />
+  <meta name="robots" content="index, follow" />
+  <link rel="icon" type="image/png" href="/remindi-logo-brand.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600;700;800&display=swap" rel="stylesheet" />
+  <style>
+    *{box-sizing:border-box;margin:0;padding:0}
+    :root{--blue:#29ABE2;--blue-dark:#1e96cc;--blue-light:#4FC3F7;--blue-bg:#E8F6FD;--white:#fff;--gray-50:#F8FAFC;--gray-100:#F1F5F9;--gray-200:#E2E8F0;--gray-500:#64748B;--gray-600:#475569;--gray-700:#334155;--gray-800:#1E293B;--gray-900:#0F172A;--radius:16px;--shadow:0 12px 38px rgba(15,23,42,.08)}
+    html{scroll-behavior:smooth}
+    body{font-family:Poppins,sans-serif;color:var(--gray-800);background:white;line-height:1.7;overflow-x:hidden}
+    a{color:inherit}
+    .navbar{position:sticky;top:0;z-index:50;background:rgba(255,255,255,.96);backdrop-filter:blur(12px);border-bottom:1px solid var(--gray-200)}
+    .nav-inner{max-width:1180px;margin:auto;padding:0 22px;height:70px;display:flex;align-items:center;justify-content:space-between}
+    .logo{display:flex;align-items:center;gap:10px;text-decoration:none}
+    .logo img{width:38px;height:38px;border-radius:8px;object-fit:cover}
+    .logo span{font-size:1.35rem;font-weight:700;color:var(--blue)}
+    .links{display:flex;align-items:center;gap:26px;list-style:none}
+    .links a{font-size:.9rem;text-decoration:none;color:var(--gray-600);font-weight:500}
+    .links a:hover,.links a.active{color:var(--blue)}
+    .cta{background:var(--blue);color:white!important;padding:10px 20px;border-radius:9px;font-weight:600!important}
+    .hamburger{display:none;background:none;border:0;font-size:1.5rem;cursor:pointer;color:var(--gray-700)}
+    .mobile{display:none}
+    .hero{padding:92px 22px 78px;background:linear-gradient(155deg,var(--blue-bg),white 68%);text-align:center;position:relative;overflow:hidden}
+    .hero:before{content:"";position:absolute;width:520px;height:520px;right:-180px;top:-240px;border-radius:50%;background:radial-gradient(circle,rgba(41,171,226,.12),transparent 70%);pointer-events:none}
+    .wrap{max-width:1120px;margin:auto}
+    .badge{display:inline-block;padding:7px 15px;border-radius:99px;background:rgba(41,171,226,.12);color:var(--blue-dark);font-size:.8rem;font-weight:700;letter-spacing:.05em;text-transform:uppercase;margin-bottom:18px}
+    h1{font-size:clamp(2.2rem,5vw,3.6rem);line-height:1.15;color:var(--gray-900);font-weight:800;max-width:900px;margin:0 auto 22px}
+    h1 span,.blue{color:var(--blue)}
+    .hero p{max-width:760px;margin:auto;color:var(--gray-600);font-size:1.08rem}
+    section{padding:78px 22px}
+    .section-head{text-align:center;margin-bottom:42px}
+    .section-head h2{font-size:clamp(1.65rem,3.5vw,2.45rem);line-height:1.25;color:var(--gray-900);font-weight:800;margin-bottom:12px}
+    .section-head p{color:var(--gray-500);max-width:720px;margin:auto}
+    .story-grid{display:grid;grid-template-columns:1.05fr .95fr;gap:34px;align-items:stretch}
+    .story-card,.problem-card,.mission-card,.founder-card{background:white;border:1px solid var(--gray-200);border-radius:var(--radius);padding:clamp(24px,4vw,38px);box-shadow:var(--shadow)}
+    .story-card h2{font-size:1.55rem;color:var(--gray-900);margin-bottom:14px}
+    .story-card p{color:var(--gray-600);margin-bottom:14px}
+    .problem-card{background:var(--gray-50);box-shadow:none}
+    .problem-card h3{font-size:1.2rem;color:var(--gray-900);margin-bottom:16px}
+    .problem-list{list-style:none;display:grid;gap:14px}
+    .problem-list li{display:flex;gap:12px;color:var(--gray-700);align-items:flex-start}
+    .check{flex:0 0 26px;width:26px;height:26px;border-radius:50%;display:grid;place-items:center;background:var(--blue-bg);color:var(--blue-dark);font-weight:700;margin-top:2px}
+    .mission{background:var(--gray-50)}
+    .mission-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:22px}
+    .mission-card{box-shadow:none}
+    .icon{width:48px;height:48px;display:grid;place-items:center;border-radius:13px;background:var(--blue-bg);font-size:1.35rem;margin-bottom:18px}
+    .mission-card h3{font-size:1.08rem;color:var(--gray-900);margin-bottom:9px}
+    .mission-card p{font-size:.92rem;color:var(--gray-600)}
+    .founder-section{background:white}
+    .founder-card{max-width:930px;margin:auto;display:grid;grid-template-columns:220px 1fr;gap:32px;align-items:center}
+    .avatar{height:210px;width:210px;border-radius:24px;background:linear-gradient(145deg,var(--blue-bg),#d4f0fc);display:flex;align-items:center;justify-content:center;color:var(--blue-dark);font-size:3rem;font-weight:800;border:1px solid rgba(41,171,226,.2)}
+    .founder-copy .eyebrow{color:var(--blue-dark);font-weight:700;text-transform:uppercase;font-size:.78rem;letter-spacing:.08em}
+    .founder-copy h2{font-size:1.8rem;line-height:1.25;color:var(--gray-900);margin:8px 0 14px}
+    .founder-copy p{color:var(--gray-600);margin-bottom:12px}
+    .founder-links{display:flex;flex-wrap:wrap;gap:12px;margin-top:18px}
+    .button{display:inline-flex;align-items:center;justify-content:center;text-decoration:none;padding:11px 18px;border-radius:9px;font-weight:600;font-size:.9rem;border:1px solid var(--gray-200)}
+    .button-primary{background:var(--blue);border-color:var(--blue);color:white}
+    .button-primary:hover{background:var(--blue-dark)}
+    .button-secondary{color:var(--gray-700);background:white}
+    .button-secondary:hover{border-color:var(--blue);color:var(--blue)}
+    .quote{margin-top:24px;border-left:3px solid var(--blue);padding:16px 20px;background:var(--blue-bg);border-radius:0 12px 12px 0;color:var(--gray-700);font-weight:500}
+    .closing{background:linear-gradient(135deg,var(--blue),var(--blue-dark));color:white;text-align:center;padding:70px 22px}
+    .closing h2{font-size:clamp(1.8rem,4vw,2.6rem);line-height:1.2;margin-bottom:14px}
+    .closing p{max-width:700px;margin:0 auto 26px;color:rgba(255,255,255,.88)}
+    .closing .button{background:white;color:var(--blue-dark);border-color:white}
+    footer{background:var(--gray-900);color:rgba(255,255,255,.65);padding:35px 22px}
+    .footer-inner{max-width:1120px;margin:auto;display:flex;align-items:center;justify-content:space-between;gap:20px;flex-wrap:wrap}
+    .footer-brand{display:flex;align-items:center;gap:10px;text-decoration:none}
+    .footer-brand img{width:34px;height:34px;border-radius:7px}
+    .footer-brand strong{color:white;font-size:1.15rem}
+    footer p{font-size:.82rem}
+    @media(max-width:850px){.links{gap:15px}.links li:nth-child(2),.links li:nth-child(3),.links li:nth-child(4),.links li:nth-child(5){display:none}.story-grid{grid-template-columns:1fr}.mission-grid{grid-template-columns:1fr}.founder-card{grid-template-columns:1fr;text-align:center}.avatar{margin:auto}.founder-links{justify-content:center}}
+    @media(max-width:640px){.links{display:none}.hamburger{display:block}.mobile.open{display:flex;flex-direction:column;padding:8px 22px 18px;border-top:1px solid var(--gray-200);gap:0}.mobile a{padding:11px 0;text-decoration:none;color:var(--gray-700);font-weight:500}.mobile .cta{margin-top:8px;text-align:center;padding:12px}.hero{padding:70px 20px 60px}section{padding:58px 20px}.founder-card{padding:24px}.avatar{height:170px;width:170px}.footer-inner{flex-direction:column;text-align:center}}
+  </style>
+</head>
+<body>
+<nav class="navbar">
+  <div class="nav-inner">
+    <a class="logo" href="/landing.html"><img src="/remindi-logo-brand.png" alt="Remindi logo"><span>remindi</span></a>
+    <ul class="links">
+      <li><a href="/landing.html#features">Features</a></li><li><a href="/landing.html#pricing">Pricing</a></li>
+      <li><a class="active" href="/about.html">About</a></li><li><a href="/blog">Blog</a></li><li><a href="/landing.html#contact">Contact</a></li>
+      <li><a class="cta" href="https://app.remindi.online/register">Get Started</a></li>
+    </ul>
+    <button class="hamburger" id="hamburger" aria-label="Open menu">☰</button>
+  </div>
+  <div class="mobile" id="mobileMenu">
+    <a href="/landing.html#features">Features</a><a href="/landing.html#pricing">Pricing</a>
+    <a href="/about.html">About</a><a href="/blog">Blog</a><a href="/landing.html#contact">Contact</a>
+    <a class="cta" href="https://app.remindi.online/register">Get Started</a>
+  </div>
+</nav>
+
+<header class="hero">
+  <div class="wrap">
+    <div class="badge">Our story · Our purpose</div>
+    <h1>Built to make service businesses <span>simpler.</span></h1>
+    <p>Remindi is an AMC management platform built for Indian service contractors—bringing contracts, service schedules, customers, technicians and business records into one place.</p>
+  </div>
+</header>
+
+<section>
+  <div class="wrap story-grid">
+    <article class="story-card">
+      <h2>Why Remindi exists</h2>
+      <p>For many service contractors, running a business means keeping track of customers, contracts, service dates and follow-ups across notebooks, spreadsheets and messages. When a service visit gets missed, it can damage trust—and sometimes cost a customer.</p>
+      <p>Remindi began with a simple observation: contractors need a straightforward way to remember every commitment and keep their service work organized, without complicated software or expensive systems.</p>
+      <p>We set out to build a practical tool that helps contractors see what is due, plan their work and keep customer and service information together.</p>
+    </article>
+    <aside class="problem-card">
+      <h3>Everyday challenges we want to reduce</h3>
+      <ul class="problem-list">
+        <li><span class="check">✓</span><span>Forgetting upcoming or overdue maintenance visits</span></li>
+        <li><span class="check">✓</span><span>Searching through scattered customer and contract details</span></li>
+        <li><span class="check">✓</span><span>Coordinating service work and technicians manually</span></li>
+        <li><span class="check">✓</span><span>Losing time on paperwork, quotations, invoices and follow-ups</span></li>
+      </ul>
+    </aside>
+  </div>
+</section>
+
+<section class="mission">
+  <div class="wrap">
+    <div class="section-head"><h2>What we're working toward</h2><p>Useful software should make day-to-day work easier—not create another complicated process to learn.</p></div>
+    <div class="mission-grid">
+      <article class="mission-card"><div class="icon">🧭</div><h3>Clarity</h3><p>Keep contracts, service schedules and customer details organized so businesses can understand what needs attention.</p></article>
+      <article class="mission-card"><div class="icon">⚙️</div><h3>Practical tools</h3><p>Build features around the real workflows of small and growing service contractors, from reminders to reports.</p></article>
+      <article class="mission-card"><div class="icon">📈</div><h3>Room to grow</h3><p>Help contractors spend less time on manual administration and more time delivering service and growing their businesses.</p></article>
+    </div>
+  </div>
+</section>
+
+<section class="founder-section">
+  <div class="wrap">
+    <div class="section-head"><h2>Meet the founder</h2><p>Remindi is being built with a product-first mindset and a focus on solving real problems.</p></div>
+    <article class="founder-card">
+      <div class="avatar" aria-label="Founder initials">PJ</div>
+      <div class="founder-copy">
+        <span class="eyebrow">Founder &amp; Builder</span>
+        <h2>Prakash Jadhav <span class="blue">(Prince)</span></h2>
+        <p>Prakash is a young entrepreneur and SaaS builder focused on turning ideas into practical software. After his 12th-grade exams, he began building Remindi around a problem he noticed in service businesses: missed maintenance visits and disorganized follow-ups can put customer relationships at risk.</p>
+        <p>He built Remindi to give contractors a simple place to manage contracts, upcoming service visits, customers and technicians. Alongside developing the product, he is pursuing a BCA focused on AI and machine learning and continues learning through building real-world software.</p>
+        <div class="founder-links">
+          <a class="button button-primary" href="https://www.linkedin.com/in/prakash-jadhav-b93749317/" target="_blank" rel="noopener noreferrer">Connect on LinkedIn ↗</a>
+          <a class="button button-secondary" href="https://github.com/heyprince0" target="_blank" rel="noopener noreferrer">GitHub ↗</a>
+        </div>
+        <div class="quote">Our focus is simple: build practical software that helps businesses handle everyday work with less friction.</div>
+      </div>
+    </article>
+  </div>
+</section>
+
+<section class="closing">
+  <div class="wrap">
+    <h2>Let's make service management simpler.</h2>
+    <p>Whether you're managing AC, lift, CCTV, RO, fire safety or another maintenance service, Remindi is designed to help you stay organized and keep service commitments visible.</p>
+    <a class="button" href="https://app.remindi.online/register">Explore Remindi</a>
+  </div>
+</section>
+
+<footer>
+  <div class="footer-inner">
+    <a class="footer-brand" href="/landing.html"><img src="/remindi-logo-brand.png" alt="Remindi logo"><strong>remindi</strong></a>
+    <p>© 2026 Remindi. Simplifying service business management.</p>
+    <p><a href="/landing.html">Home</a> · <a href="/about.html">About</a> · <a href="mailto:support@remindi.online">Contact</a></p>
+  </div>
+</footer>
+<script>
+  const hamburger=document.getElementById('hamburger');
+  const mobileMenu=document.getElementById('mobileMenu');
+  hamburger.addEventListener('click',()=>mobileMenu.classList.toggle('open'));
+</script>
+</body>
+</html>
