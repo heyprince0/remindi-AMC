@@ -1049,7 +1049,7 @@ export default function TechnicianDetailPage() {
 
   const isAdmin = role === 'admin' || role === 'owner'
 
-  // ── Privacy flag: only masks the PHONE. Name, address, notes, brand, machine_name are always visible.
+  // ── Privacy flag: only masks the PHONE. Everything else is always visible.
   const privacyOn = hideCustomerInfo
 
   // ── Guards ────────────────────────────────────────────────────────────
@@ -2070,7 +2070,7 @@ export default function TechnicianDetailPage() {
         {/* ══════════════════════════════════════════════════════════════
             CUSTOMER INFO DIALOG
             Only the PHONE is masked when privacy is ON.
-            Name, address, notes, brand, machine_name are always visible.
+            Call button lives in the footer next to Close.
         ═══════════════════════════════════════════════════════════════ */}
         <Dialog open={customerInfoOpen} onOpenChange={setCustomerInfoOpen}>
           <DialogContent className="sm:max-w-md">
@@ -2107,27 +2107,14 @@ export default function TechnicianDetailPage() {
                   <div className="flex-1 min-w-0">
                     <p className="text-[10px] text-muted-foreground uppercase tracking-wide">Phone</p>
                     {privacyOn ? (
-                      <div className="mt-1 space-y-3">
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <span className="font-mono text-base font-medium text-foreground tracking-wider">
-                            {maskPhone(customerInfo.phone || '')}
-                          </span>
-                          <span className="inline-flex items-center gap-1 rounded-md bg-amber-100 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-amber-800">
-                            <EyeOff className="size-3" />
-                            Hidden
-                          </span>
-                        </div>
-                        <a
-                          href={`tel:${customerInfo.phone}`}
-                          onClick={(e) => e.stopPropagation()}
-                          className="flex w-full items-center justify-center gap-2.5 rounded-xl bg-primary px-4 py-3.5 text-base font-semibold text-primary-foreground shadow-md hover:bg-primary/90 active:scale-[0.98] transition-all"
-                        >
-                          <Phone className="size-5" />
-                          Call Customer
-                        </a>
-                        <p className="text-[11px] text-center text-muted-foreground">
-                          Your call will reach the customer directly
-                        </p>
+                      <div className="mt-1 flex items-center gap-2 flex-wrap">
+                        <span className="font-mono text-sm font-medium text-foreground tracking-wider">
+                          {maskPhone(customerInfo.phone || '')}
+                        </span>
+                        <span className="inline-flex items-center gap-1 rounded-md bg-amber-100 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-amber-800">
+                          <EyeOff className="size-3" />
+                          Hidden
+                        </span>
                       </div>
                     ) : (
                       <a
@@ -2194,17 +2181,29 @@ export default function TechnicianDetailPage() {
                   </div>
                 )}
 
-                {/* ── Phone-hidden notice (only when privacyOn) ── */}
+                {/* ── Phone-hidden notice ── */}
                 {privacyOn && (
                   <div className="flex items-center gap-2 rounded-lg border border-dashed border-border bg-muted/30 px-3 py-2.5">
                     <EyeOff className="size-3.5 shrink-0 text-muted-foreground" />
                     <p className="text-xs text-muted-foreground">
-                      Phone number is hidden by your admin. Use the Call button above to reach the customer.
+                      Phone number is hidden by your admin.
                     </p>
                   </div>
                 )}
 
-                <div className="flex justify-end pt-2">
+                {/* ── Footer: Call Customer + Close, same size ── */}
+                <div className="flex justify-end gap-2 pt-2">
+                  {privacyOn && (
+                    <Button asChild className="gap-2">
+                      <a
+                        href={`tel:${customerInfo.phone}`}
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <Phone className="size-4" />
+                        Call Customer
+                      </a>
+                    </Button>
+                  )}
                   <Button variant="outline" onClick={() => setCustomerInfoOpen(false)}>Close</Button>
                 </div>
               </div>
