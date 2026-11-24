@@ -41,7 +41,7 @@ import {
   CalendarIcon, X, ScanBarcode, Camera, Loader2,
   Wallet, Receipt, IndianRupee, TrendingDown, TrendingUp,
   ImageIcon, MapPin, StickyNote, QrCode, CalendarDays, HandCoins,
-  Lock,
+  EyeOff,
 } from 'lucide-react'
 import { toast } from 'sonner'
 import { AddTechnicianJobModal } from '@/components/add-technician-job-modal'
@@ -49,6 +49,26 @@ import { Input } from '@/components/ui/input'
 import ScanBarcodeDialog from '../../stocks/components/ScanBarcodeDialog'
 import { TechnicianAttendanceScanner } from '@/components/technician-attendance-scanner'
 import { TechnicianAttendanceCalendar } from '@/components/technician-attendance-calendar'
+
+// ─── Phone masking utility ───────────────────────────────────────────────────
+// Used when hide_customer_info = true and the viewer is a technician.
+// "+91 9876543210" → "+91 xxxxxxx3210"
+function maskPhone(phone: string, visibleDigits = 4): string {
+  if (!phone) return ''
+  const raw = phone.trim()
+  const ccMatch = raw.match(/^(\+\d{1,3})\s*(.*)$/)
+  let countryCode = ''
+  let digits = raw
+  if (ccMatch) {
+    countryCode = ccMatch[1]
+    digits = ccMatch[2].replace(/\D/g, '')
+  } else {
+    digits = raw.replace(/\D/g, '')
+  }
+  if (digits.length <= visibleDigits) return raw
+  const masked = 'x'.repeat(digits.length - visibleDigits) + digits.slice(-visibleDigits)
+  return countryCode ? `${countryCode} ${masked}` : masked
+}
 
 // ─── Types ──────────────────────────────────────────────────────────────────
 
@@ -114,7 +134,7 @@ const PAYMENT_MODES = ['Cash', 'UPI', 'Cheque', 'Bank Transfer', 'Other']
 export default function TechnicianDetailPage() {
   const router = useRouter()
   const params = useParams()
-  const { user, role, orgId: authOrgId } = useAuth()
+  const { user, role } = useAuth()
   const technicianId = params.id as string
 
   // ── Core state ──────────────────────────────────────────────────────────
@@ -152,10 +172,7 @@ export default function TechnicianDetailPage() {
   const [customerInfo, setCustomerInfo] = useState<Customer | null>(null)
   const [customerInfoLoading, setCustomerInfoLoading] = useState(false)
 
-  // ── Customer privacy (loaded from organizations.hide_customer_info) ─────
-  const [hideCustomerInfo, setHideCustomerInfo] = useState(false)
-
-  // ── Expenses state ──────────────────────────────────────────────────────
+  // ── Expenses state (admin/owner only — see /technician-expenses for technicians) ──
   const [funds, setFunds] = useState<TechnicianFund[]>([])
   const [expenses, setExpenses] = useState<TechnicianExpense[]>([])
   const [loadingExpenses, setLoadingExpenses] = useState(false)
@@ -199,6 +216,11 @@ export default function TechnicianDetailPage() {
   const [deleteCollectionDialogOpen, setDeleteCollectionDialogOpen] = useState(false)
   const [collectionToDelete, setCollectionToDelete] = useState<TechnicianCollection | null>(null)
   const [deletingCollection, setDeletingCollection] = useState(false)
+
+  // ── Customer privacy setting ─────────────────────────────────────────────
+  // Fetched from organizations.hide_customer_info.
+  // When true AND the viewer is a technician, customer names and phones are masked.
+  const [hideCustomerInfo, setHideCustomerInfo] = useState(false)
 
   // ── Month filter helpers ────────────────────────────────────────────────
   const formatMonthLabel = (ym: string) => {
@@ -247,10 +269,6 @@ export default function TechnicianDetailPage() {
 
   // ── Org ID loader ───────────────────────────────────────────────────────
   useEffect(() => {
-    if (authOrgId) {
-      setCurrentOrgId(authOrgId)
-      return
-    }
     if (user?.id) {
       supabase
         .from('memberships')
@@ -266,27 +284,20 @@ export default function TechnicianDetailPage() {
           }
         })
     }
-  }, [user?.id, authOrgId])
+  }, [user?.id])
 
-  // ── Load "hide customer info" setting from organizations ────────────────
+  // ── Fetch org security setting ──────────────────────────────────────────
   useEffect(() => {
-    const oid = currentOrgId || authOrgId
-    if (!oid) return
+    if (!currentOrgId) return
     supabase
       .from('organizations')
       .select('hide_customer_info')
-      .eq('id', oid)
+      .eq('id', currentOrgId)
       .maybeSingle()
-      .then(({ data, error }) => {
-        if (error) {
-          console.warn('[privacy] failed to load hide_customer_info:', error.message)
-          return
-        }
-        const val = data?.hide_customer_info ?? false
-        console.log('[privacy] hide_customer_info loaded =', val)
-        setHideCustomerInfo(val)
+      .then(({ data }) => {
+        if (data) setHideCustomerInfo(data.hide_customer_info ?? false)
       })
-  }, [currentOrgId, authOrgId])
+  }, [currentOrgId])
 
   useEffect(() => {
     if (currentOrgId && technicianId) {
@@ -497,26 +508,13 @@ export default function TechnicianDetailPage() {
     }
   }
 
-  // ── Customer info popup — re-fetch the privacy flag before showing ──────
+  // ── Customer info popup ────────────────────────────────────────────────
   const openCustomerInfo = async (customerId: string) => {
     if (!currentOrgId) return
     setCustomerInfoOpen(true)
     setCustomerInfoLoading(true)
     setCustomerInfo(null)
     try {
-      const { data: orgRow, error: orgErr } = await supabase
-        .from('organizations')
-        .select('hide_customer_info')
-        .eq('id', currentOrgId)
-        .maybeSingle()
-      if (orgErr) {
-        console.warn('[privacy] refetch failed:', orgErr.message)
-      } else if (orgRow) {
-        const val = orgRow.hide_customer_info ?? false
-        console.log('[privacy] dialog open — hide_customer_info =', val, 'role =', role)
-        setHideCustomerInfo(val)
-      }
-
       const { data, error } = await supabase
         .from('customers')
         .select('*')
@@ -1055,35 +1053,9 @@ export default function TechnicianDetailPage() {
 
   const isAdmin = role === 'admin' || role === 'owner'
 
-  // ── Customer info masking ─────────────────────────────────────────────
-  // Driven purely by the org-level `hide_customer_info` toggle.
-  // When ON, every user (admin included) sees masked name + phone so you
-  // can test from the owner account. Turn the toggle OFF to see raw data.
-  const shouldMaskCustomerInfo = hideCustomerInfo
-
-  const maskCustomerName = (name: string | null) => {
-    if (!name) return name
-    return shouldMaskCustomerInfo ? 'Customer' : name
-  }
-
-  const maskPhone = (phone: string | null) => {
-    if (!phone) return phone
-    if (!shouldMaskCustomerInfo) return phone
-    const digits = phone.replace(/\D/g, '')
-    if (digits.length < 4) return '+91 xxxxxxxx'
-    return `+91 xxxxxxx${digits.slice(-4)}`
-  }
-
-  // Debug log so you can verify in DevTools what the dialog is deciding
-  useEffect(() => {
-    if (customerInfoOpen) {
-      console.log(
-        '[privacy] dialog open — shouldMask =', shouldMaskCustomerInfo,
-        '| role =', role,
-        '| hideCustomerInfo =', hideCustomerInfo,
-      )
-    }
-  }, [customerInfoOpen, shouldMaskCustomerInfo, role, hideCustomerInfo])
+  // ── Privacy flag: true only when setting is ON and viewer is a technician ──
+  // Admins always see full customer data regardless of this setting.
+  const privacyOn = hideCustomerInfo && role === 'technician'
 
   // ── Guards ────────────────────────────────────────────────────────────
   if (loading) {
@@ -1194,6 +1166,7 @@ export default function TechnicianDetailPage() {
                 </div>
               </div>
 
+              {/* Attendance Button just below Status */}
               {role === 'technician' && isOwnProfile && (
                 <div className="flex items-center gap-3">
                   <CalendarDays className="size-4 text-muted-foreground" />
@@ -1220,6 +1193,7 @@ export default function TechnicianDetailPage() {
         ════════════════════════════════════════════════════════════════ */}
         {role !== 'technician' && (
           <>
+            {/* ── Month filter row ──────────────────────────────────── */}
             <div className="flex items-center justify-between gap-3">
               <div className="flex items-center gap-2 min-w-0">
                 <Receipt className="size-4 text-muted-foreground shrink-0" />
@@ -1247,6 +1221,7 @@ export default function TechnicianDetailPage() {
               </div>
             </div>
 
+            {/* ── Summary strip ─────────────────────────────────────── */}
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
               <Card className="border-blue-200 bg-blue-50/50 dark:bg-blue-950/20 dark:border-blue-900">
                 <CardContent className="p-4">
@@ -1296,6 +1271,7 @@ export default function TechnicianDetailPage() {
               </Card>
             </div>
 
+            {/* ── Desktop: Expenses table ───────────────────────────── */}
             <Card className="hidden md:block">
               <CardHeader className="flex flex-row items-center justify-between space-y-0">
                 <div>
@@ -1540,6 +1516,7 @@ export default function TechnicianDetailPage() {
               </CardContent>
             </Card>
 
+            {/* ── Mobile: Expenses section ───────────────────────────── */}
             <div className="flex flex-col gap-3 md:hidden">
               <div className="flex items-center justify-between">
                 <div>
@@ -1751,6 +1728,7 @@ export default function TechnicianDetailPage() {
             JOBS SECTION
         ════════════════════════════════════════════════════════════════ */}
 
+        {/* Desktop jobs table */}
         <Card className="hidden md:block">
           <CardHeader className="flex flex-row items-center justify-between space-y-0">
             <div>
@@ -1792,7 +1770,8 @@ export default function TechnicianDetailPage() {
                         <TableCell className="font-medium">{job.title}</TableCell>
                         <TableCell>{job.assigned_date}</TableCell>
                         <TableCell>{job.due_date || '—'}</TableCell>
-                        <TableCell>{maskCustomerName(job.customerName) || '—'}</TableCell>
+                        {/* ── Customer name masked when privacyOn ── */}
+                        <TableCell>{privacyOn ? 'Customer' : (job.customerName || '—')}</TableCell>
                         <TableCell>
                           <span className="text-sm text-muted-foreground line-clamp-2">{job.notes || '—'}</span>
                         </TableCell>
@@ -1827,6 +1806,7 @@ export default function TechnicianDetailPage() {
           </CardContent>
         </Card>
 
+        {/* Mobile jobs cards */}
         <div className="flex flex-col gap-3 md:hidden">
           <div className="flex items-center justify-between">
             <div>
@@ -1859,7 +1839,10 @@ export default function TechnicianDetailPage() {
                       </div>
                       <div className="min-w-0">
                         <CardTitle className="truncate text-sm font-semibold">{job.title}</CardTitle>
-                        <CardDescription className="mt-0.5 truncate text-xs">{maskCustomerName(job.customerName) || 'No customer'}</CardDescription>
+                        {/* ── Customer name masked when privacyOn ── */}
+                        <CardDescription className="mt-0.5 truncate text-xs">
+                          {privacyOn ? 'Customer' : (job.customerName || 'No customer')}
+                        </CardDescription>
                       </div>
                     </div>
                     <Badge className="shrink-0 bg-blue-100 text-blue-800 border-blue-200">Pending</Badge>
@@ -1884,6 +1867,7 @@ export default function TechnicianDetailPage() {
           )}
         </div>
 
+        {/* ── Desktop Job History ───────────────────────────────────────── */}
         <Card className="hidden md:block">
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
@@ -1937,7 +1921,8 @@ export default function TechnicianDetailPage() {
                         <TableRow key={job.id}>
                           <TableCell>{job.completedDate || '—'}</TableCell>
                           <TableCell className="font-medium">{job.title}</TableCell>
-                          <TableCell>{maskCustomerName(job.customerName) || '—'}</TableCell>
+                          {/* ── Customer name masked in history when privacyOn ── */}
+                          <TableCell>{privacyOn ? 'Customer' : (job.customerName || '—')}</TableCell>
                           <TableCell>
                             <Badge variant="outline" className="text-xs font-normal">{getSourceBadgeLabel(job.source)}</Badge>
                           </TableCell>
@@ -1968,6 +1953,7 @@ export default function TechnicianDetailPage() {
           </CardContent>
         </Card>
 
+        {/* ── Mobile Job History ────────────────────────────────────────── */}
         <div className="flex flex-col gap-3 md:hidden">
           <div>
             <h2 className="text-base font-semibold flex items-center gap-1.5">
@@ -2017,7 +2003,13 @@ export default function TechnicianDetailPage() {
                       </div>
                       <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 mt-0.5 text-xs text-muted-foreground">
                         <span>{job.completedDate || '—'}</span>
-                        {maskCustomerName(job.customerName) && (<><span className="opacity-40">•</span><span className="truncate">{maskCustomerName(job.customerName)}</span></>)}
+                        {/* ── Customer name masked in mobile history when privacyOn ── */}
+                        {job.customerName && (
+                          <>
+                            <span className="opacity-40">•</span>
+                            <span className="truncate">{privacyOn ? 'Customer' : job.customerName}</span>
+                          </>
+                        )}
                       </div>
                       {job.notes && <p className="text-xs text-muted-foreground mt-1 line-clamp-2 italic">{job.notes}</p>}
                       {job.photoUrl && (
@@ -2040,6 +2032,7 @@ export default function TechnicianDetailPage() {
           )}
         </div>
 
+        {/* ─── FAB for Attendance Scanning ─────────────────────────────── */}
         {role === 'technician' && isOwnProfile && (
           <div className="fixed z-50 right-4 bottom-[84px] md:right-6 md:bottom-6">
             <Button
@@ -2055,6 +2048,7 @@ export default function TechnicianDetailPage() {
 
         {/* ─── Modals ────────────────────────────────────────────────────── */}
 
+        {/* Attendance Calendar Dialog */}
         <Dialog open={attendanceCalendarOpen} onOpenChange={setAttendanceCalendarOpen}>
           <DialogContent className="sm:max-w-md">
             <DialogHeader>
@@ -2069,6 +2063,7 @@ export default function TechnicianDetailPage() {
           </DialogContent>
         </Dialog>
 
+        {/* Attendance Scanner Dialog */}
         <Dialog open={attendanceScannerOpen} onOpenChange={setAttendanceScannerOpen}>
           <DialogContent className="sm:max-w-md">
             <DialogHeader>
@@ -2094,19 +2089,20 @@ export default function TechnicianDetailPage() {
           />
         )}
 
-        {/* ── Customer info popup ── */}
+        {/* ══════════════════════════════════════════════════════════════
+            CUSTOMER INFO DIALOG
+            When privacyOn (hide_customer_info=true AND role=technician):
+              • Name  → "Customer"
+              • Phone → masked (last 4 digits only) + Call button
+              • Address → hidden entirely
+              • Notes   → hidden entirely
+        ═══════════════════════════════════════════════════════════════ */}
         <Dialog open={customerInfoOpen} onOpenChange={setCustomerInfoOpen}>
           <DialogContent className="sm:max-w-md">
             <DialogHeader>
               <DialogTitle className="flex items-center gap-2">
                 <Phone className="size-5 text-primary" />
                 Customer Details
-                {shouldMaskCustomerInfo && (
-                  <span className="ml-2 inline-flex items-center gap-1 rounded-md bg-amber-100 px-2 py-0.5 text-[10px] font-medium text-amber-800">
-                    <Lock className="size-3" />
-                    Privacy mode
-                  </span>
-                )}
               </DialogTitle>
             </DialogHeader>
             {customerInfoLoading || !customerInfo ? (
@@ -2115,33 +2111,55 @@ export default function TechnicianDetailPage() {
               </div>
             ) : (
               <div className="space-y-4">
+
+                {/* ── Avatar + name ── */}
                 <div className="flex items-center gap-3 pb-2 border-b border-border">
                   <div className="flex size-11 shrink-0 items-center justify-center rounded-full bg-primary/10">
                     <span className="text-base font-semibold text-primary">
-                      {shouldMaskCustomerInfo ? 'C' : customerInfo.name.charAt(0).toUpperCase()}
+                      {privacyOn ? 'C' : customerInfo.name.charAt(0).toUpperCase()}
                     </span>
                   </div>
-                  <p className={`text-lg font-semibold ${shouldMaskCustomerInfo ? 'text-muted-foreground italic' : 'text-foreground'}`}>
-                    {maskCustomerName(customerInfo.name)}
+                  <p className="text-lg font-semibold text-foreground">
+                    {privacyOn ? 'Customer' : customerInfo.name}
                   </p>
                 </div>
 
+                {/* ── Phone ── */}
                 <div className="flex items-start gap-3">
                   <div className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-muted">
                     <Phone className="size-3.5 text-muted-foreground" />
                   </div>
-                  <div>
+                  <div className="flex-1 min-w-0">
                     <p className="text-[10px] text-muted-foreground uppercase tracking-wide">Phone</p>
-                    <a
-                      href={`tel:${customerInfo.phone}`}
-                      className={`font-medium hover:underline text-sm ${shouldMaskCustomerInfo ? 'text-muted-foreground font-mono' : 'text-primary'}`}
-                    >
-                      {maskPhone(customerInfo.phone)}
-                    </a>
+                    {privacyOn ? (
+                      /* Masked: show obscured number + a working Call button */
+                      <div className="flex items-center gap-2 mt-0.5 flex-wrap">
+                        <span className="font-mono text-sm text-muted-foreground tracking-wider">
+                          {maskPhone(customerInfo.phone)}
+                        </span>
+                        <a
+                          href={`tel:${customerInfo.phone}`}
+                          onClick={(e) => e.stopPropagation()}
+                          className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-3 py-1 text-xs font-medium text-primary-foreground hover:bg-primary/90 transition-colors"
+                        >
+                          <Phone className="size-3" />
+                          Call
+                        </a>
+                      </div>
+                    ) : (
+                      /* Full number shown to admins */
+                      <a
+                        href={`tel:${customerInfo.phone}`}
+                        className="font-medium text-primary hover:underline text-sm"
+                      >
+                        {customerInfo.phone}
+                      </a>
+                    )}
                   </div>
                 </div>
 
-                {customerInfo.address && (
+                {/* ── Address — hidden when privacyOn ── */}
+                {!privacyOn && customerInfo.address && (
                   <div className="flex items-start gap-3">
                     <div className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-muted">
                       <MapPin className="size-3.5 text-muted-foreground" />
@@ -2153,7 +2171,8 @@ export default function TechnicianDetailPage() {
                   </div>
                 )}
 
-                {customerInfo.notes && (
+                {/* ── Notes — hidden when privacyOn ── */}
+                {!privacyOn && customerInfo.notes && (
                   <div className="flex items-start gap-3">
                     <div className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-muted">
                       <StickyNote className="size-3.5 text-muted-foreground" />
@@ -2165,6 +2184,16 @@ export default function TechnicianDetailPage() {
                   </div>
                 )}
 
+                {/* ── Privacy note shown to technician ── */}
+                {privacyOn && (
+                  <div className="flex items-center gap-2 rounded-lg border border-dashed border-border bg-muted/30 px-3 py-2.5">
+                    <EyeOff className="size-3.5 shrink-0 text-muted-foreground" />
+                    <p className="text-xs text-muted-foreground">
+                      Customer details are hidden by your admin.
+                    </p>
+                  </div>
+                )}
+
                 <div className="flex justify-end pt-2">
                   <Button variant="outline" onClick={() => setCustomerInfoOpen(false)}>Close</Button>
                 </div>
@@ -2173,6 +2202,7 @@ export default function TechnicianDetailPage() {
           </DialogContent>
         </Dialog>
 
+        {/* Give Funds dialog */}
         <Dialog open={fundDialogOpen} onOpenChange={setFundDialogOpen}>
           <DialogContent className="sm:max-w-md">
             <DialogHeader>
@@ -2216,6 +2246,7 @@ export default function TechnicianDetailPage() {
           </DialogContent>
         </Dialog>
 
+        {/* Add Expense dialog */}
         <Dialog open={expenseDialogOpen} onOpenChange={setExpenseDialogOpen}>
           <DialogContent className="sm:max-w-md">
             <DialogHeader>
@@ -2315,6 +2346,7 @@ export default function TechnicianDetailPage() {
           </DialogContent>
         </Dialog>
 
+        {/* Complete Job dialog */}
         <Dialog open={completeDialogOpen} onOpenChange={setCompleteDialogOpen}>
           <DialogContent className="sm:max-w-md">
             <DialogHeader>
@@ -2359,6 +2391,7 @@ export default function TechnicianDetailPage() {
           </DialogContent>
         </Dialog>
 
+        {/* Job photo lightbox */}
         <Dialog open={!!photoModalUrl} onOpenChange={(open) => !open && setPhotoModalUrl(null)}>
           <DialogContent className="max-w-3xl">
             <DialogHeader><DialogTitle>Completed Work Photo</DialogTitle></DialogHeader>
@@ -2366,6 +2399,7 @@ export default function TechnicianDetailPage() {
           </DialogContent>
         </Dialog>
 
+        {/* Receipt lightbox */}
         <Dialog open={!!receiptModalUrl} onOpenChange={(open) => !open && setReceiptModalUrl(null)}>
           <DialogContent className="max-w-2xl">
             <DialogHeader><DialogTitle>Expense Receipt</DialogTitle></DialogHeader>
@@ -2373,6 +2407,7 @@ export default function TechnicianDetailPage() {
           </DialogContent>
         </Dialog>
 
+        {/* Delete job dialog */}
         <AlertDialog open={deleteDialogOpen} onOpenChange={setDeleteDialogOpen}>
           <AlertDialogContent>
             <AlertDialogHeader>
@@ -2390,6 +2425,7 @@ export default function TechnicianDetailPage() {
           </AlertDialogContent>
         </AlertDialog>
 
+        {/* Delete expense dialog */}
         <AlertDialog open={deleteExpenseDialogOpen} onOpenChange={setDeleteExpenseDialogOpen}>
           <AlertDialogContent>
             <AlertDialogHeader>
@@ -2407,6 +2443,7 @@ export default function TechnicianDetailPage() {
           </AlertDialogContent>
         </AlertDialog>
 
+        {/* Log Collection dialog */}
         <Dialog open={collectionDialogOpen} onOpenChange={setCollectionDialogOpen}>
           <DialogContent className="sm:max-w-sm">
             <DialogHeader>
@@ -2479,6 +2516,7 @@ export default function TechnicianDetailPage() {
           </DialogContent>
         </Dialog>
 
+        {/* Delete collection dialog */}
         <AlertDialog open={deleteCollectionDialogOpen} onOpenChange={setDeleteCollectionDialogOpen}>
           <AlertDialogContent>
             <AlertDialogHeader>
