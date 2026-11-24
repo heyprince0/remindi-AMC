@@ -30,8 +30,8 @@ const SERVICE_TYPES = [
   'Pest Control', 'Generator', 'Fire Safety', 'UPS', 'Other'
 ]
 
-// ── "security" removed; its content now lives inside "preferences" ───────────
-type Tab = "company" | "preferences" | "attendance" | "account"
+// ── "security" added between attendance and account ──────────────────────────
+type Tab = "company" | "preferences" | "attendance" | "security" | "account"
 
 const TABS: {
   id: Tab
@@ -52,7 +52,7 @@ const TABS: {
   {
     id: "preferences",
     label: "Preferences",
-    description: "Language, services & privacy",
+    description: "WhatsApp language & service types",
     icon: <SlidersHorizontal className="size-5" />,
     iconBg: "bg-green-100 dark:bg-green-900/30",
     iconColor: "text-green-600 dark:text-green-400",
@@ -64,6 +64,14 @@ const TABS: {
     icon: <QrCode className="size-5" />,
     iconBg: "bg-orange-100 dark:bg-orange-900/30",
     iconColor: "text-orange-600 dark:text-orange-400",
+  },
+  {
+    id: "security",
+    label: "Security",
+    description: "Customer privacy & data access",
+    icon: <Shield className="size-5" />,
+    iconBg: "bg-red-100 dark:bg-red-900/30",
+    iconColor: "text-red-600 dark:text-red-400",
   },
   {
     id: "account",
@@ -94,7 +102,7 @@ export default function SettingsPage() {
   const [savingServices, setSavingServices] = useState(false)
   const [loggingOut, setLoggingOut] = useState(false)
 
-  // ── Customer privacy setting state (moved from Security tab) ──────────────
+  // ── Security settings state ───────────────────────────────────────────────
   const [hideCustomerInfo, setHideCustomerInfo] = useState(false)
   const [savingHide, setSavingHide] = useState(false)
 
@@ -159,7 +167,7 @@ export default function SettingsPage() {
     loadProfile()
   }, [user?.id])
 
-  // ── Load customer privacy setting from organizations table ────────────────
+  // ── Load security setting from organizations table ────────────────────────
   useEffect(() => {
     const loadOrgSecurity = async () => {
       if (!orgId) return
@@ -235,6 +243,7 @@ export default function SettingsPage() {
     }
   }
 
+  // ── Save security toggle to organizations table ───────────────────────────
   const handleSaveHideCustomerInfo = async () => {
     if (!orgId) return
     setSavingHide(true)
@@ -288,7 +297,7 @@ export default function SettingsPage() {
       )
     }
 
-    // ── PREFERENCES TAB (now includes Customer Privacy) ───────────────────
+    // ── PREFERENCES TAB ───────────────────────────────────────────────────
     if (tab === "preferences") {
       return (
         <div className="flex flex-col gap-6">
@@ -360,8 +369,75 @@ export default function SettingsPage() {
               </Button>
             </CardContent>
           </Card>
+        </div>
+      )
+    }
 
-          {/* Customer Privacy (moved from Security tab) */}
+    // ── ATTENDANCE QR TAB ─────────────────────────────────────────────────
+    if (tab === "attendance") {
+      return (
+        <div className="flex flex-col gap-6">
+          <Card>
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2">
+                <QrCode className="size-5 text-orange-600" />
+                Attendance QR Code
+              </CardTitle>
+              <CardDescription>
+                Download and print this QR code. Stick it at your office or site entrance
+                so technicians can scan it daily to log their attendance.
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              {orgId ? (
+                <TechnicianAttendanceQr
+                  orgId={orgId}
+                  companyName={profile?.company_name ?? undefined}
+                />
+              ) : (
+                <div className="flex items-center justify-center py-8">
+                  <Loader2 className="size-6 animate-spin text-muted-foreground" />
+                </div>
+              )}
+            </CardContent>
+          </Card>
+
+          {/* How it works */}
+          <Card className="border-dashed">
+            <CardHeader className="pb-2">
+              <CardTitle className="text-sm">How it works</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <ol className="space-y-3 text-sm text-muted-foreground">
+                <li className="flex gap-3">
+                  <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-primary/10 text-xs font-semibold text-primary">1</span>
+                  <span>Download and print the QR code above. Stick it at your entrance.</span>
+                </li>
+                <li className="flex gap-3">
+                  <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-primary/10 text-xs font-semibold text-primary">2</span>
+                  <span>Each technician opens the Remindi app, goes to their profile, and taps <strong className="text-foreground">Scan Attendance QR</strong>.</span>
+                </li>
+                <li className="flex gap-3">
+                  <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-primary/10 text-xs font-semibold text-primary">3</span>
+                  <span>They point the camera at the QR. Attendance is logged instantly — once per day per technician.</span>
+                </li>
+                <li className="flex gap-3">
+                  <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-primary/10 text-xs font-semibold text-primary">4</span>
+                  <span>View full attendance records in <strong className="text-foreground">Attendance</strong> in the sidebar.</span>
+                </li>
+              </ol>
+            </CardContent>
+          </Card>
+        </div>
+      )
+    }
+
+    // ── SECURITY TAB (NEW) ────────────────────────────────────────────────
+    if (tab === "security") {
+      return (
+        <div className="flex flex-col gap-6">
+
+          {/* Customer Privacy card */}
           <Card>
             <CardHeader className="pb-3">
               <CardTitle className="text-base flex items-center gap-2">
@@ -433,7 +509,7 @@ export default function SettingsPage() {
                 {savingHide
                   ? <Loader2 className="mr-2 size-4 animate-spin" />
                   : <Save className="mr-2 size-4" />}
-                {savingHide ? 'Saving…' : 'Save Privacy Settings'}
+                {savingHide ? 'Saving…' : 'Save Security Settings'}
               </Button>
             </CardContent>
           </Card>
@@ -444,71 +520,13 @@ export default function SettingsPage() {
               <div className="flex items-start gap-2 text-xs text-muted-foreground">
                 <Shield className="size-3.5 mt-0.5 shrink-0 text-red-500" />
                 <span>
-                  This privacy setting applies to all technician-role users in your organisation.
+                  This setting applies to all technician-role users in your organisation.
                   Admins always see full customer details regardless of this setting.
                 </span>
               </div>
             </CardContent>
           </Card>
-        </div>
-      )
-    }
 
-    // ── ATTENDANCE QR TAB ─────────────────────────────────────────────────
-    if (tab === "attendance") {
-      return (
-        <div className="flex flex-col gap-6">
-          <Card>
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2">
-                <QrCode className="size-5 text-orange-600" />
-                Attendance QR Code
-              </CardTitle>
-              <CardDescription>
-                Download and print this QR code. Stick it at your office or site entrance
-                so technicians can scan it daily to log their attendance.
-              </CardDescription>
-            </CardHeader>
-            <CardContent>
-              {orgId ? (
-                <TechnicianAttendanceQr
-                  orgId={orgId}
-                  companyName={profile?.company_name ?? undefined}
-                />
-              ) : (
-                <div className="flex items-center justify-center py-8">
-                  <Loader2 className="size-6 animate-spin text-muted-foreground" />
-                </div>
-              )}
-            </CardContent>
-          </Card>
-
-          {/* How it works */}
-          <Card className="border-dashed">
-            <CardHeader className="pb-2">
-              <CardTitle className="text-sm">How it works</CardTitle>
-            </CardHeader>
-            <CardContent>
-              <ol className="space-y-3 text-sm text-muted-foreground">
-                <li className="flex gap-3">
-                  <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-primary/10 text-xs font-semibold text-primary">1</span>
-                  <span>Download and print the QR code above. Stick it at your entrance.</span>
-                </li>
-                <li className="flex gap-3">
-                  <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-primary/10 text-xs font-semibold text-primary">2</span>
-                  <span>Each technician opens the Remindi app, goes to their profile, and taps <strong className="text-foreground">Scan Attendance QR</strong>.</span>
-                </li>
-                <li className="flex gap-3">
-                  <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-primary/10 text-xs font-semibold text-primary">3</span>
-                  <span>They point the camera at the QR. Attendance is logged instantly — once per day per technician.</span>
-                </li>
-                <li className="flex gap-3">
-                  <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-primary/10 text-xs font-semibold text-primary">4</span>
-                  <span>View full attendance records in <strong className="text-foreground">Attendance</strong> in the sidebar.</span>
-                </li>
-              </ol>
-            </CardContent>
-          </Card>
         </div>
       )
     }
