@@ -535,7 +535,19 @@ export default function DashboardPage() {
     }
   }, [user, authLoading])
 
-  if (authLoading || isRedirecting || !orgCheckDone) {
+  // ── Auth not yet resolved OR no user (useEffect will redirect to landing.html)
+  //    Never render DashboardLayout here — it triggers the subscription check
+  //    which shows SubscriptionLockScreen to unauthenticated visitors.
+  if (authLoading || !user) {
+    return (
+      <div className="min-h-screen flex items-center justify-center">
+        <div className="w-8 h-8 border-4 border-gray-200 border-t-blue-500 rounded-full animate-spin" />
+      </div>
+    )
+  }
+
+  // ── User is confirmed — safe to render DashboardLayout now ──────
+  if (isRedirecting || !orgCheckDone) {
     return (
       <DashboardLayout>
         <div className="flex flex-col gap-6 animate-pulse">
@@ -584,8 +596,6 @@ export default function DashboardPage() {
       </DashboardLayout>
     )
   }
-
-  if (!user) return null
 
   if (!currentOrgId) {
     return (
