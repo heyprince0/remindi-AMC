@@ -60,6 +60,8 @@ export default function PlanSelectionModal({
   const [loading, setLoading] = useState(true);
   const [selectedCycle, setSelectedCycle] = useState<BillingCycle>('monthly');
   const [processing, setProcessing] = useState(false);
+  const [isCustomPlan, setIsCustomPlan] = useState(false);
+  const [allowedCycles, setAllowedCycles] = useState<BillingCycle[] | null>(null);
 
   // Lock body scroll when processing
   useEffect(() => {
@@ -79,26 +81,36 @@ export default function PlanSelectionModal({
   useEffect(() => {
     const fetchPlans = async () => {
       try {
-        // 1. Check if this org has a custom plan override
+        // 1. Read org's custom overrides from subscriptions
         const { data: subData } = await supabase
           .from('subscriptions')
-          .select('allowed_plan_ids')
+          .select('allowed_plan_ids, allowed_billing_cycles')
           .eq('org_id', orgId)
           .single();
 
         const allowedIds: string[] | null = subData?.allowed_plan_ids ?? null;
+        const cycles: BillingCycle[] | null = subData?.allowed_billing_cycles ?? null;
 
+        // 2. Apply billing cycle override
+        if (cycles && cycles.length > 0) {
+          setIsCustomPlan(true);
+          setAllowedCycles(cycles);
+          // Lock selected cycle to first allowed one
+          setSelectedCycle(cycles[0]);
+        } else {
+          setIsCustomPlan(false);
+          setAllowedCycles(null);
+        }
+
+        // 3. Fetch plans — custom list or default public list
         let query;
-
         if (allowedIds && allowedIds.length > 0) {
-          // Show only the specific plans assigned to this org (bypasses is_active check)
           query = supabase
             .from('subscription_plans')
             .select('*')
             .in('id', allowedIds)
             .order('price_monthly', { ascending: true });
         } else {
-          // Default: show all public active plans
           query = supabase
             .from('subscription_plans')
             .select('*')
@@ -279,23 +291,29 @@ export default function PlanSelectionModal({
           </DialogDescription>
         </DialogHeader>
 
-        {/* Billing cycle tabs */}
-        <div className="flex flex-wrap justify-center gap-3 sm:gap-4 my-8 sm:my-10">
-          {Object.entries(CYCLE_LABELS).map(([cycle, { label }]) => (
-            <button
-              key={cycle}
-              onClick={() => setSelectedCycle(cycle as BillingCycle)}
-              disabled={processing}
-              className={`px-6 sm:px-8 py-2.5 sm:py-3 rounded-full text-sm font-medium whitespace-nowrap transition-colors disabled:opacity-50 ${
-                selectedCycle === cycle
-                  ? 'bg-blue-600 text-white shadow-md'
-                  : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
-              }`}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
+        {/* Billing cycle tabs — hidden when only one cycle is allowed */}
+        {(!isCustomPlan || (allowedCycles && allowedCycles.length > 1)) && (
+          <div className="flex flex-wrap justify-center gap-3 sm:gap-4 my-8 sm:my-10">
+            {Object.entries(CYCLE_LABELS)
+              .filter(([cycle]) =>
+                !allowedCycles || allowedCycles.includes(cycle as BillingCycle)
+              )
+              .map(([cycle, { label }]) => (
+                <button
+                  key={cycle}
+                  onClick={() => setSelectedCycle(cycle as BillingCycle)}
+                  disabled={processing}
+                  className={`px-6 sm:px-8 py-2.5 sm:py-3 rounded-full text-sm font-medium whitespace-nowrap transition-colors disabled:opacity-50 ${
+                    selectedCycle === cycle
+                      ? 'bg-blue-600 text-white shadow-md'
+                      : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+          </div>
+        )}
 
         {/* Plan cards – 3 columns with larger gaps and padding */}
         <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-8 lg:gap-10 mt-8">
