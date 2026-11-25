@@ -79,13 +79,36 @@ export default function PlanSelectionModal({
   useEffect(() => {
     const fetchPlans = async () => {
       try {
-        const { data, error } = await supabase
-          .from('subscription_plans')
-          .select('*')
-          .eq('is_active', true)
-          .order('price_monthly', { ascending: true });
+        // 1. Check if this org has a custom plan override
+        const { data: subData } = await supabase
+          .from('subscriptions')
+          .select('allowed_plan_ids')
+          .eq('org_id', orgId)
+          .single();
 
+        const allowedIds: string[] | null = subData?.allowed_plan_ids ?? null;
+
+        let query;
+
+        if (allowedIds && allowedIds.length > 0) {
+          // Show only the specific plans assigned to this org (bypasses is_active check)
+          query = supabase
+            .from('subscription_plans')
+            .select('*')
+            .in('id', allowedIds)
+            .order('price_monthly', { ascending: true });
+        } else {
+          // Default: show all public active plans
+          query = supabase
+            .from('subscription_plans')
+            .select('*')
+            .eq('is_active', true)
+            .order('price_monthly', { ascending: true });
+        }
+
+        const { data, error } = await query;
         if (error) throw error;
+
         const parsed = (data || []).map((p: any) => ({
           ...p,
           features: Array.isArray(p.features) ? p.features : JSON.parse(p.features || '[]'),
@@ -99,8 +122,9 @@ export default function PlanSelectionModal({
         setLoading(false);
       }
     };
+
     if (isOpen) fetchPlans();
-  }, [isOpen]);
+  }, [isOpen, orgId]);
 
   const getPrice = (plan: Plan) => {
     const map: Record<BillingCycle, number> = {
