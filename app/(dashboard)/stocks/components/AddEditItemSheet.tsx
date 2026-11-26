@@ -35,6 +35,7 @@ interface InventoryItem {
   unit: string
   purchase_price: number
   selling_price: number
+  technician_price: number | null
   current_stock: number
   min_stock_level: number
   max_stock_level: number | null
@@ -53,6 +54,7 @@ export interface CatalogProduct {
   description: string | null
   unit: string
   selling_price: number | null
+  technician_price?: number | null
   hsn_code: string | null
   category: string | null
   is_active: boolean
@@ -128,6 +130,7 @@ export default function AddEditItemSheet({
     category: "",
     unit: "Nos.",
     selling_price: "",
+    technician_price: "",
     hsn_code: "",
     description: "",
   })
@@ -142,6 +145,7 @@ export default function AddEditItemSheet({
     unit: "piece",
     purchase_price: "",
     selling_price: "",
+    technician_price: "",
     current_stock: "",
     min_stock_level: "",
     max_stock_level: "",
@@ -163,6 +167,7 @@ export default function AddEditItemSheet({
         category: editingProduct.category ?? "",
         unit: editingProduct.unit ?? "Nos.",
         selling_price: editingProduct.selling_price?.toString() ?? "",
+        technician_price: editingProduct.technician_price?.toString() ?? "",
         hsn_code: editingProduct.hsn_code ?? "",
         description: editingProduct.description ?? "",
       })
@@ -172,6 +177,7 @@ export default function AddEditItemSheet({
         category: "",
         unit: "Nos.",
         selling_price: "",
+        technician_price: "",
         hsn_code: "",
         description: "",
       })
@@ -186,6 +192,7 @@ export default function AddEditItemSheet({
         unit: editingItem.unit,
         purchase_price: editingItem.purchase_price?.toString() ?? "",
         selling_price: editingItem.selling_price?.toString() ?? "",
+        technician_price: editingItem.technician_price?.toString() ?? "",
         current_stock: editingItem.current_stock?.toString() ?? "",
         min_stock_level: editingItem.min_stock_level?.toString() ?? "",
         max_stock_level: editingItem.max_stock_level?.toString() ?? "",
@@ -201,6 +208,7 @@ export default function AddEditItemSheet({
         unit: "piece",
         purchase_price: "",
         selling_price: "",
+        technician_price: "",
         current_stock: "",
         min_stock_level: "",
         max_stock_level: "",
@@ -226,6 +234,7 @@ export default function AddEditItemSheet({
         category: catalogForm.category.trim() || null,
         unit: catalogForm.unit,
         selling_price: parseFloat(catalogForm.selling_price) || null,
+        technician_price: catalogForm.technician_price === "" ? null : parseFloat(catalogForm.technician_price),
         hsn_code: catalogForm.hsn_code.trim() || null,
         description: catalogForm.description.trim() || null,
         is_active: true,
@@ -274,6 +283,7 @@ export default function AddEditItemSheet({
         unit: inventoryForm.unit,
         purchase_price: parseFloat(inventoryForm.purchase_price) || 0,
         selling_price: parseFloat(inventoryForm.selling_price) || 0,
+        technician_price: inventoryForm.technician_price === "" ? null : parseFloat(inventoryForm.technician_price),
         current_stock: parseFloat(inventoryForm.current_stock) || 0,
         min_stock_level: parseFloat(inventoryForm.min_stock_level) || 0,
         max_stock_level: inventoryForm.max_stock_level
@@ -429,20 +439,15 @@ export default function AddEditItemSheet({
                       ))}
                     </datalist>
                   </div>
-
                   <div className="flex flex-col gap-2">
                     <Label htmlFor="catalog-unit">Unit</Label>
                     <Select
                       value={catalogForm.unit}
                       onValueChange={(val) => setCatalogForm({ ...catalogForm, unit: val })}
                     >
-                      <SelectTrigger className="rounded-lg">
-                        <SelectValue />
-                      </SelectTrigger>
+                      <SelectTrigger className="rounded-lg"><SelectValue /></SelectTrigger>
                       <SelectContent>
-                        {CATALOG_UNITS.map((u) => (
-                          <SelectItem key={u} value={u}>{u}</SelectItem>
-                        ))}
+                        {CATALOG_UNITS.map((u) => <SelectItem key={u} value={u}>{u}</SelectItem>)}
                       </SelectContent>
                     </Select>
                   </div>
@@ -459,15 +464,26 @@ export default function AddEditItemSheet({
                       placeholder="0.00"
                       className="rounded-lg"
                       value={catalogForm.selling_price}
-                      onFocus={(e) => { if (e.target.value === "0") e.target.value = "" }}
-                      onBlur={(e) => {
-                        const val = parseFloat(e.target.value)
-                        setCatalogForm({ ...catalogForm, selling_price: isNaN(val) ? "" : val.toString() })
-                      }}
                       onChange={(e) => setCatalogForm({ ...catalogForm, selling_price: e.target.value })}
                     />
                   </div>
+                  <div className="flex flex-col gap-2">
+                    <Label htmlFor="catalog-technician-price">Technician Price (₹)</Label>
+                    <Input
+                      id="catalog-technician-price"
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      placeholder="Uses selling price when blank"
+                      className="rounded-lg"
+                      value={catalogForm.technician_price}
+                      onChange={(e) => setCatalogForm({ ...catalogForm, technician_price: e.target.value })}
+                    />
+                    <p className="text-xs text-muted-foreground">Leave blank to use the selling price.</p>
+                  </div>
+                </div>
 
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                   <div className="flex flex-col gap-2">
                     <Label htmlFor="catalog-hsn">
                       HSN / SAC Code{" "}
@@ -612,6 +628,21 @@ export default function AddEditItemSheet({
                       step="0.01"
                     />
                   </div>
+                </div>
+
+                <div className="flex flex-col gap-2">
+                  <Label htmlFor="inventory-technician-price">Technician Price (Rs.)</Label>
+                  <Input
+                    id="inventory-technician-price"
+                    type="number"
+                    placeholder="Uses selling price when blank"
+                    className="rounded-lg"
+                    value={inventoryForm.technician_price}
+                    onChange={(e) => setInventoryForm({ ...inventoryForm, technician_price: e.target.value })}
+                    min="0"
+                    step="0.01"
+                  />
+                  <p className="text-xs text-muted-foreground">Leave blank to use the selling price.</p>
                 </div>
 
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">

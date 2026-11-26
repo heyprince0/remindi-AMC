@@ -46,6 +46,7 @@ interface InventoryItem {
   name: string
   purchase_price: number
   selling_price: number
+  technician_price: number | null
 }
 
 interface TechnicianOption {
@@ -90,7 +91,7 @@ export default function StockMovementsTable({ orgId }: StockMovementsTableProps)
           .limit(200),
         supabase
           .from("inventory_items")
-          .select("id, name, purchase_price, selling_price")
+          .select("id, name, purchase_price, selling_price, technician_price")
           .eq("org_id", orgId),
         supabase.from("technicians").select("id, name").eq("org_id", orgId),
         supabase.from("inventory_suppliers").select("id, name").eq("org_id", orgId),
@@ -115,10 +116,21 @@ export default function StockMovementsTable({ orgId }: StockMovementsTableProps)
 
   const getItem = (itemId: string) => items.find((i) => i.id === itemId)
   const getItemName = (itemId: string) => getItem(itemId)?.name || "Unknown Item"
-  const getTechnicianName = (id: string | null) => {
-    if (!id) return "—"
-    return technicians.find((t) => t.id === id)?.name || "—"
+  const getTypedTechnicianName = (notes: string | null) => {
+    const marker = notes?.match(/\[\[technician-name:([^\]]*)\]\]/)
+    if (!marker) return ""
+    try {
+      return decodeURIComponent(marker[1])
+    } catch {
+      return ""
+    }
   }
+  const getTechnicianName = (id: string | null, notes: string | null = null) => {
+    if (id) return technicians.find((technician) => technician.id === id)?.name || getTypedTechnicianName(notes) || "—"
+    return getTypedTechnicianName(notes) || "—"
+  }
+  const getMovementNotes = (notes: string | null) =>
+    notes?.replace(/\n?\n?\[\[technician-name:[^\]]*\]\]/g, "").trim() || ""
   const getSupplierName = (id: string | null) => {
     if (!id) return "—"
     return suppliers.find((s) => s.id === id)?.name || "—"
@@ -136,6 +148,7 @@ export default function StockMovementsTable({ orgId }: StockMovementsTableProps)
     const qty = movement.quantity
     const purchaseCost = qty * (item.purchase_price || 0)
     const sellingRevenue = qty * (item.selling_price || 0)
+    const technicianRevenue = qty * (item.technician_price ?? item.selling_price ?? 0)
 
     if (movement.movement_type === "in") {
       switch (movement.reason) {
@@ -172,6 +185,7 @@ export default function StockMovementsTable({ orgId }: StockMovementsTableProps)
 
         // ── Consumed for a job/AMC — cost at purchase price ──
         case "Used":
+          return { amount: technicianRevenue, sign: "+", color: "text-green-600" }
         case "Usage":
         case "Job Usage":
         case "AMC Usage":
@@ -389,10 +403,10 @@ export default function StockMovementsTable({ orgId }: StockMovementsTableProps)
                           )}
                         </TableCell>
                         <TableCell className="text-sm">{getDisplayReason(movement.reason)}</TableCell>
-                        <TableCell className="text-sm">{getTechnicianName(movement.technician_id)}</TableCell>
+                        <TableCell className="text-sm">{getTechnicianName(movement.technician_id, movement.notes)}</TableCell>
                         <TableCell className="text-sm">{getSupplierName(movement.supplier_id)}</TableCell>
                         <TableCell className="text-sm">{movement.customer_name || "—"}</TableCell>
-                        <TableCell className="text-sm text-muted-foreground max-w-xs truncate">{movement.notes || "—"}</TableCell>
+                        <TableCell className="text-sm text-muted-foreground max-w-xs truncate">{getMovementNotes(movement.notes) || "—"}</TableCell>
                       </TableRow>
                     )
                   })
@@ -414,7 +428,7 @@ export default function StockMovementsTable({ orgId }: StockMovementsTableProps)
         ) : (
           filteredMovements.map((movement) => {
             const total = getMovementTotal(movement)
-            const technicianName = getTechnicianName(movement.technician_id)
+            const technicianName = getTechnicianName(movement.technician_id, movement.notes)
             const supplierName = getSupplierName(movement.supplier_id)
             const customerName = movement.customer_name
 
@@ -480,10 +494,10 @@ export default function StockMovementsTable({ orgId }: StockMovementsTableProps)
                         <p className="text-sm font-medium">{customerName}</p>
                       </div>
                     )}
-                    {movement.notes && (
+                    {getMovementNotes(movement.notes) && (
                       <div className="col-span-2">
                         <p className="text-xs text-muted-foreground mb-0.5">Notes</p>
-                        <p className="text-sm font-medium">{movement.notes}</p>
+                        <p className="text-sm font-medium">{getMovementNotes(movement.notes)}</p>
                       </div>
                     )}
                   </div>
