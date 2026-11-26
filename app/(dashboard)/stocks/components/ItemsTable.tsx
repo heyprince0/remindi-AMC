@@ -6,95 +6,47 @@ import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { Input } from "@/components/ui/input"
 import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
+  Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from "@/components/ui/table"
 import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
+  Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "@/components/ui/select"
 import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
+  DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
+  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
+  AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
 import { supabase } from "@/lib/supabase"
 import {
-  Plus,
-  Search,
-  MoreHorizontal,
-  Edit,
-  Trash2,
-  History,
-  ArrowUp,
-  ArrowDown,
-  Package,
-  Tag,
-  X,
+  Plus, Search, MoreHorizontal, Edit, Trash2, History, ArrowUp, ArrowDown, Package, Tag, X,
 } from "lucide-react"
 import { toast } from "sonner"
 import StockInOutDialog from "./StockInOutDialog"
 import StockHistoryDialog from "./StockHistoryDialog"
+import LimitReachedModal, { LimitModalType } from "@/components/billing/limit-reached-modal"
+import PlanSelectionModal from "@/components/billing/PlanSelectionModal"
 
 // ─── Types ─────────────────────────────────────────────────────────────────────
 
 interface InventoryItem {
-  id: string
-  org_id: string
-  name: string
-  sku: string
-  category_id: string | null
-  brand: string | null
-  unit: string
-  purchase_price: number
-  selling_price: number
-  current_stock: number
-  min_stock_level: number
-  storage_location: string | null
-  notes: string | null
-  image_url: string | null
-  is_active: boolean
-  created_at: string
-  updated_at: string
+  id: string; org_id: string; name: string; sku: string
+  category_id: string | null; brand: string | null; unit: string
+  purchase_price: number; selling_price: number
+  current_stock: number; min_stock_level: number
+  storage_location: string | null; notes: string | null; image_url: string | null
+  is_active: boolean; created_at: string; updated_at: string
 }
 
 interface CatalogProduct {
-  id: string
-  org_id: string
-  name: string
-  description: string | null
-  unit: string
-  selling_price: number | null
-  hsn_code: string | null
-  category: string | null
-  is_active: boolean
-  created_at: string
-  updated_at: string
+  id: string; org_id: string; name: string
+  description: string | null; unit: string; selling_price: number | null
+  hsn_code: string | null; category: string | null
+  is_active: boolean; created_at: string; updated_at: string
 }
 
-interface Category {
-  id: string
-  name: string
-}
-
+interface Category { id: string; name: string }
 type ViewMode = "inventory" | "pricelist"
 
 interface ItemsTableProps {
@@ -116,52 +68,57 @@ function getStockStatus(current: number, min: number) {
   return               { status: "In Stock",          color: "bg-green-500/10 text-green-600 border-green-500/20" }
 }
 
-const formatINR = (amount: number | null) =>
-  `₹${(amount || 0).toLocaleString("en-IN")}`
+const formatINR = (amount: number | null) => `₹${(amount || 0).toLocaleString("en-IN")}`
 
 // ─── Component ────────────────────────────────────────────────────────────────
 
 export default function ItemsTable({
-  orgId,
-  onItemsChange,
-  onAddItem,
-  onEditItem,
-  onEditProduct,
-  categories,
-  refreshTrigger,
-  onStockAction,
+  orgId, onItemsChange, onAddItem, onEditItem, onEditProduct,
+  categories, refreshTrigger, onStockAction,
 }: ItemsTableProps) {
 
   // ── View toggle ────────────────────────────────────────────────────────────
   const [viewMode, setViewMode] = useState<ViewMode>("inventory")
 
   // ── Inventory state ────────────────────────────────────────────────────────
-  const [items, setItems]               = useState<InventoryItem[]>([])
-  const [filteredItems, setFilteredItems] = useState<InventoryItem[]>([])
-  const [loadingItems, setLoadingItems] = useState(true)
-  const [searchTerm, setSearchTerm]     = useState("")
-  const [filterStatus, setFilterStatus] = useState("all")
+  const [items, setItems]                   = useState<InventoryItem[]>([])
+  const [filteredItems, setFilteredItems]   = useState<InventoryItem[]>([])
+  const [loadingItems, setLoadingItems]     = useState(true)
+  const [searchTerm, setSearchTerm]         = useState("")
+  const [filterStatus, setFilterStatus]     = useState("all")
   const [filterCategory, setFilterCategory] = useState("all")
   const [filterLocation, setFilterLocation] = useState("all")
 
-  const [stockDialogOpen, setStockDialogOpen]   = useState(false)
-  const [stockDialogMode, setStockDialogMode]   = useState<"in" | "out">("in")
-  const [selectedItem, setSelectedItem]         = useState<InventoryItem | null>(null)
+  const [stockDialogOpen, setStockDialogOpen]     = useState(false)
+  const [stockDialogMode, setStockDialogMode]     = useState<"in" | "out">("in")
+  const [selectedItem, setSelectedItem]           = useState<InventoryItem | null>(null)
   const [historyDialogOpen, setHistoryDialogOpen] = useState(false)
-  const [historyItem, setHistoryItem]           = useState<InventoryItem | null>(null)
-  const [deleteDialogOpen, setDeleteDialogOpen] = useState(false)
-  const [itemToDelete, setItemToDelete]         = useState<InventoryItem | null>(null)
-  const [deleting, setDeleting]                 = useState(false)
+  const [historyItem, setHistoryItem]             = useState<InventoryItem | null>(null)
+  const [deleteDialogOpen, setDeleteDialogOpen]   = useState(false)
+  const [itemToDelete, setItemToDelete]           = useState<InventoryItem | null>(null)
+  const [deleting, setDeleting]                   = useState(false)
 
   // ── Price list state ───────────────────────────────────────────────────────
-  const [products, setProducts]               = useState<CatalogProduct[]>([])
-  const [filteredProducts, setFilteredProducts] = useState<CatalogProduct[]>([])
-  const [loadingProducts, setLoadingProducts] = useState(false)
-  const [productSearch, setProductSearch]     = useState("")
-  const [productCategory, setProductCategory] = useState("all")
+  const [products, setProducts]                   = useState<CatalogProduct[]>([])
+  const [filteredProducts, setFilteredProducts]   = useState<CatalogProduct[]>([])
+  const [loadingProducts, setLoadingProducts]     = useState(false)
+  const [productSearch, setProductSearch]         = useState("")
+  const [productCategory, setProductCategory]     = useState("all")
   const [deleteProductDialogOpen, setDeleteProductDialogOpen] = useState(false)
-  const [productToDelete, setProductToDelete] = useState<CatalogProduct | null>(null)
-  const [deletingProduct, setDeletingProduct] = useState(false)
+  const [productToDelete, setProductToDelete]     = useState<CatalogProduct | null>(null)
+  const [deletingProduct, setDeletingProduct]     = useState(false)
+
+  // ── ✅ NEW: Subscription / plan state (mirrors Contracts page) ────────────
+  const [subscription, setSubscription]           = useState<any>(null)
+  const [plan, setPlan]                           = useState<any>(null)
+  const [subscriptionLoading, setSubscriptionLoading] = useState(true)
+  const [showLimitModal, setShowLimitModal]       = useState(false)
+  const [limitModalType, setLimitModalType]       = useState<LimitModalType>('expired')
+  const [limitModalCustom, setLimitModalCustom]   = useState<{ title?: string; description?: string }>({})
+  const [limitValue, setLimitValue]               = useState(0)
+  const [showPlanModal, setShowPlanModal]         = useState(false)
+  const [dataReady, setDataReady]                 = useState(false)
+  const [autoShown, setAutoShown]                 = useState(false)
 
   // ─── Load data ──────────────────────────────────────────────────────────────
 
@@ -172,10 +129,8 @@ export default function ItemsTable({
     try {
       setLoadingItems(true)
       const { data, error } = await supabase
-        .from("inventory_items")
-        .select("*")
-        .eq("org_id", orgId)
-        .eq("is_active", true)
+        .from("inventory_items").select("*")
+        .eq("org_id", orgId).eq("is_active", true)
       if (error) throw error
       setItems(data || [])
     } catch {
@@ -189,11 +144,8 @@ export default function ItemsTable({
     try {
       setLoadingProducts(true)
       const { data, error } = await supabase
-        .from("products")
-        .select("*")
-        .eq("org_id", orgId)
-        .eq("is_active", true)
-        .order("name")
+        .from("products").select("*")
+        .eq("org_id", orgId).eq("is_active", true).order("name")
       if (error) throw error
       setProducts(data || [])
     } catch {
@@ -202,6 +154,80 @@ export default function ItemsTable({
       setLoadingProducts(false)
     }
   }
+
+  // ── ✅ NEW: Fetch subscription + plan (same as Contracts page) ─────────────
+  useEffect(() => {
+    const fetchSubscription = async () => {
+      if (!orgId) return
+      setSubscriptionLoading(true)
+      try {
+        const { data: subData, error } = await supabase
+          .from('subscriptions')
+          .select('*, plan:plan_id(*)')
+          .eq('org_id', orgId)
+          .maybeSingle()
+        if (error) throw error
+        if (subData) {
+          setSubscription(subData)
+          setPlan(subData.plan)
+        } else {
+          const { data: freePlan } = await supabase
+            .from('subscription_plans').select('*').eq('id', 'free').single()
+          setPlan(freePlan)
+        }
+      } catch (err) {
+        console.error('Error fetching subscription:', err)
+      } finally {
+        setSubscriptionLoading(false)
+      }
+    }
+    fetchSubscription()
+  }, [orgId])
+
+  // ── ✅ NEW: Mark data ready once everything has loaded ────────────────────
+  useEffect(() => {
+    if (dataReady) return
+    if (orgId && !loadingItems && !loadingProducts && !subscriptionLoading) {
+      setDataReady(true)
+    }
+  }, [orgId, loadingItems, loadingProducts, subscriptionLoading, dataReady])
+
+  // ── ✅ NEW: Same expiry gate as Contracts page ────────────────────────────
+  const checkAndShowLimitModal = (showOnLoad = false) => {
+    if (showOnLoad && autoShown) return false
+
+    let isExpired = false
+    if (subscription) {
+      if (subscription.status === 'expired') {
+        isExpired = true
+      } else if (subscription.trial_end_date) {
+        const trialEnd = new Date(subscription.trial_end_date)
+        const today = new Date()
+        if (trialEnd < today && subscription.status !== 'active') {
+          isExpired = true
+        }
+      }
+    }
+
+    if (isExpired) {
+      setLimitModalType('expired')
+      setLimitModalCustom({
+        title: `Your ${plan?.name || 'current'} plan has expired`,
+        description: `Renew your ${plan?.name || 'current'} plan to continue managing your inventory and price list.`,
+      })
+      setShowLimitModal(true)
+      if (showOnLoad) setAutoShown(true)
+      return true
+    }
+    return false
+  }
+
+  // ── ✅ NEW: Auto-show on load (once) ──────────────────────────────────────
+  useEffect(() => {
+    if (dataReady && !autoShown) {
+      checkAndShowLimitModal(true)
+    }
+  }, [dataReady, autoShown, subscription, plan])
 
   // ─── Filters: inventory ─────────────────────────────────────────────────────
 
@@ -249,31 +275,62 @@ export default function ItemsTable({
 
   const hasInventoryFilters =
     searchTerm !== "" || filterStatus !== "all" || filterCategory !== "all" || filterLocation !== "all"
-
   const hasProductFilters = productSearch !== "" || productCategory !== "all"
 
   const clearInventoryFilters = () => {
     setSearchTerm(""); setFilterStatus("all"); setFilterCategory("all"); setFilterLocation("all")
   }
-
   const clearProductFilters = () => { setProductSearch(""); setProductCategory("all") }
+
+  // ── ✅ NEW: Gated action wrappers ─────────────────────────────────────────
+
+  const guardPlan = (): boolean => {
+    if (subscriptionLoading) {
+      toast.error("Checking your plan status, please try again in a moment...")
+      return true
+    }
+    return checkAndShowLimitModal(false)
+  }
+
+  const requestAddItem = () => {
+    if (guardPlan()) return
+    onAddItem()
+  }
+
+  const requestEditItem = (item: InventoryItem) => {
+    if (guardPlan()) return
+    onEditItem(item)
+  }
+
+  const requestEditProduct = (product: CatalogProduct) => {
+    if (guardPlan()) return
+    onEditProduct?.(product)
+  }
+
+  const requestDeleteItem = (item: InventoryItem) => {
+    if (guardPlan()) return
+    setItemToDelete(item); setDeleteDialogOpen(true)
+  }
+
+  const requestDeleteProduct = (product: CatalogProduct) => {
+    if (guardPlan()) return
+    setProductToDelete(product); setDeleteProductDialogOpen(true)
+  }
 
   // ─── Inventory actions ──────────────────────────────────────────────────────
 
   const handleDelete = async () => {
     if (!itemToDelete) return
+    if (guardPlan()) return
     setDeleting(true)
     try {
       const { error } = await supabase
-        .from("inventory_items")
-        .update({ is_active: false })
-        .eq("id", itemToDelete.id)
-        .eq("org_id", orgId)
+        .from("inventory_items").update({ is_active: false })
+        .eq("id", itemToDelete.id).eq("org_id", orgId)
       if (error) throw error
       setItems(items.filter((i) => i.id !== itemToDelete.id))
       toast.success("Item deleted")
-      setDeleteDialogOpen(false)
-      setItemToDelete(null)
+      setDeleteDialogOpen(false); setItemToDelete(null)
       onItemsChange()
     } catch {
       toast.error("Failed to delete item")
@@ -283,15 +340,13 @@ export default function ItemsTable({
   }
 
   const handleStockClick = (item: InventoryItem, mode: "in" | "out") => {
+    if (guardPlan()) return
     if (onStockAction && onStockAction()) return
-    setSelectedItem(item)
-    setStockDialogMode(mode)
-    setStockDialogOpen(true)
+    setSelectedItem(item); setStockDialogMode(mode); setStockDialogOpen(true)
   }
 
   const handleHistoryClick = (item: InventoryItem) => {
-    setHistoryItem(item)
-    setHistoryDialogOpen(true)
+    setHistoryItem(item); setHistoryDialogOpen(true)
   }
 
   const handleStockSuccess = () => { loadInventory(); onItemsChange() }
@@ -300,18 +355,16 @@ export default function ItemsTable({
 
   const handleDeleteProduct = async () => {
     if (!productToDelete) return
+    if (guardPlan()) return
     setDeletingProduct(true)
     try {
       const { error } = await supabase
-        .from("products")
-        .update({ is_active: false })
-        .eq("id", productToDelete.id)
-        .eq("org_id", orgId)
+        .from("products").update({ is_active: false })
+        .eq("id", productToDelete.id).eq("org_id", orgId)
       if (error) throw error
       setProducts(products.filter((p) => p.id !== productToDelete.id))
       toast.success("Product removed from price list")
-      setDeleteProductDialogOpen(false)
-      setProductToDelete(null)
+      setDeleteProductDialogOpen(false); setProductToDelete(null)
     } catch {
       toast.error("Failed to delete product")
     } finally {
@@ -319,84 +372,56 @@ export default function ItemsTable({
     }
   }
 
+  const handleViewPlans = () => { setShowLimitModal(false); setShowPlanModal(true) }
+
+  const handleSelectPlan = (plan: any, billingCycle: any) => {
+    alert(`Selected plan: ${plan.name} (${billingCycle})`)
+    setShowPlanModal(false)
+  }
+
   // ─── Render ─────────────────────────────────────────────────────────────────
 
   return (
     <div className="flex flex-col gap-4 md:gap-6 overflow-x-hidden pb-24 md:pb-0">
 
-      {/* ══════════════════════════════════════════════════════════════════════
-          SEGMENT TOGGLE — Inventory / Price List
-      ══════════════════════════════════════════════════════════════════════ */}
+      {/* Segment toggle */}
       <div className="flex items-center gap-1 rounded-xl border border-border bg-muted/40 p-1 w-fit">
-        <button
-          type="button"
-          onClick={() => setViewMode("inventory")}
-          className={`
-            flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-medium transition-all
-            ${viewMode === "inventory"
-              ? "bg-background text-foreground shadow-sm"
-              : "text-muted-foreground hover:text-foreground"}
-          `}
-        >
-          <Package className="size-4" />
-          Inventory
-          <span className={`text-xs rounded-full px-1.5 py-0.5 font-semibold
-            ${viewMode === "inventory" ? "bg-primary/10 text-primary" : "bg-muted text-muted-foreground"}`}>
-            {items.length}
-          </span>
+        <button type="button" onClick={() => setViewMode("inventory")}
+          className={`flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-medium transition-all ${
+            viewMode === "inventory" ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"}`}>
+          <Package className="size-4" /> Inventory
+          <span className={`text-xs rounded-full px-1.5 py-0.5 font-semibold ${
+            viewMode === "inventory" ? "bg-primary/10 text-primary" : "bg-muted text-muted-foreground"}`}>{items.length}</span>
         </button>
-        <button
-          type="button"
-          onClick={() => setViewMode("pricelist")}
-          className={`
-            flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-medium transition-all
-            ${viewMode === "pricelist"
-              ? "bg-background text-foreground shadow-sm"
-              : "text-muted-foreground hover:text-foreground"}
-          `}
-        >
-          <Tag className="size-4" />
-          Price List
-          <span className={`text-xs rounded-full px-1.5 py-0.5 font-semibold
-            ${viewMode === "pricelist" ? "bg-primary/10 text-primary" : "bg-muted text-muted-foreground"}`}>
-            {products.length}
-          </span>
+        <button type="button" onClick={() => setViewMode("pricelist")}
+          className={`flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-medium transition-all ${
+            viewMode === "pricelist" ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"}`}>
+          <Tag className="size-4" /> Price List
+          <span className={`text-xs rounded-full px-1.5 py-0.5 font-semibold ${
+            viewMode === "pricelist" ? "bg-primary/10 text-primary" : "bg-muted text-muted-foreground"}`}>{products.length}</span>
         </button>
       </div>
 
-      {/* ══════════════════════════════════════════════════════════════════════
-          INVENTORY VIEW
-      ══════════════════════════════════════════════════════════════════════ */}
+      {/* ═══ INVENTORY VIEW ═══ */}
       {viewMode === "inventory" && (
         <>
-          {/* Filter bar */}
           <div className="flex flex-col gap-3">
             <div className="relative">
               <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-              <Input
-                type="search"
-                placeholder="Search by name, SKU, or brand..."
+              <Input type="search" placeholder="Search by name, SKU, or brand..."
                 className="h-11 pl-10 pr-10"
-                value={searchTerm}
-                onChange={(e) => setSearchTerm(e.target.value)}
-              />
+                value={searchTerm} onChange={(e) => setSearchTerm(e.target.value)} />
               {searchTerm && (
-                <button
-                  type="button"
-                  onClick={() => setSearchTerm("")}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-full p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
-                >
+                <button type="button" onClick={() => setSearchTerm("")}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-full p-1 text-muted-foreground hover:bg-muted hover:text-foreground">
                   <X className="size-4" />
                 </button>
               )}
             </div>
-
             <div className="flex items-center gap-2">
               <div className="grid flex-1 grid-cols-3 gap-2 md:flex md:flex-none md:gap-2">
                 <Select value={filterStatus} onValueChange={setFilterStatus}>
-                  <SelectTrigger className="w-full md:w-[130px]">
-                    <SelectValue placeholder="Status" />
-                  </SelectTrigger>
+                  <SelectTrigger className="w-full md:w-[130px]"><SelectValue placeholder="Status" /></SelectTrigger>
                   <SelectContent>
                     <SelectItem value="all">All Status</SelectItem>
                     <SelectItem value="in-stock">In Stock</SelectItem>
@@ -405,38 +430,29 @@ export default function ItemsTable({
                   </SelectContent>
                 </Select>
                 <Select value={filterCategory} onValueChange={setFilterCategory}>
-                  <SelectTrigger className="w-full md:w-[130px]">
-                    <SelectValue placeholder="Category" />
-                  </SelectTrigger>
+                  <SelectTrigger className="w-full md:w-[130px]"><SelectValue placeholder="Category" /></SelectTrigger>
                   <SelectContent>
                     <SelectItem value="all">All Categories</SelectItem>
-                    {categories.map((c) => (
-                      <SelectItem key={c.id} value={c.id}>{c.name}</SelectItem>
-                    ))}
+                    {categories.map((c) => <SelectItem key={c.id} value={c.id}>{c.name}</SelectItem>)}
                   </SelectContent>
                 </Select>
                 <Select value={filterLocation} onValueChange={setFilterLocation}>
-                  <SelectTrigger className="w-full md:w-[130px]">
-                    <SelectValue placeholder="Location" />
-                  </SelectTrigger>
+                  <SelectTrigger className="w-full md:w-[130px]"><SelectValue placeholder="Location" /></SelectTrigger>
                   <SelectContent>
                     <SelectItem value="all">All Locations</SelectItem>
-                    {locations.map((l) => (
-                      <SelectItem key={l} value={l}>{l}</SelectItem>
-                    ))}
+                    {locations.map((l) => <SelectItem key={l} value={l}>{l}</SelectItem>)}
                   </SelectContent>
                 </Select>
               </div>
               {hasInventoryFilters && (
                 <Button variant="outline" size="sm" onClick={clearInventoryFilters}
                   className="shrink-0 px-2 text-muted-foreground hover:text-foreground md:px-3">
-                  <X className="size-4 md:mr-1" />
-                  <span className="hidden md:inline">Clear</span>
+                  <X className="size-4 md:mr-1" /><span className="hidden md:inline">Clear</span>
                 </Button>
               )}
-              <Button onClick={onAddItem} className="ml-auto hidden md:inline-flex">
-                <Plus className="mr-2 size-4" />
-                Add Item
+              <Button onClick={requestAddItem} disabled={subscriptionLoading}
+                className="ml-auto hidden md:inline-flex">
+                <Plus className="mr-2 size-4" /> Add Item
               </Button>
             </div>
             {!loadingItems && (
@@ -456,10 +472,8 @@ export default function ItemsTable({
                 <Table>
                   <TableHeader>
                     <TableRow>
-                      <TableHead>Name</TableHead>
-                      <TableHead>SKU</TableHead>
-                      <TableHead>Brand</TableHead>
-                      <TableHead>Category</TableHead>
+                      <TableHead>Name</TableHead><TableHead>SKU</TableHead>
+                      <TableHead>Brand</TableHead><TableHead>Category</TableHead>
                       <TableHead className="text-right">Stock</TableHead>
                       <TableHead>Status</TableHead>
                       <TableHead className="text-right">Value</TableHead>
@@ -468,17 +482,11 @@ export default function ItemsTable({
                   </TableHeader>
                   <TableBody>
                     {loadingItems ? (
-                      <TableRow>
-                        <TableCell colSpan={8} className="text-center py-8 text-muted-foreground">
-                          Loading inventory items...
-                        </TableCell>
-                      </TableRow>
+                      <TableRow><TableCell colSpan={8} className="text-center py-8 text-muted-foreground">Loading inventory items...</TableCell></TableRow>
                     ) : filteredItems.length === 0 ? (
-                      <TableRow>
-                        <TableCell colSpan={8} className="text-center py-8 text-muted-foreground">
-                          {hasInventoryFilters ? "No items found matching filters" : "No inventory items yet"}
-                        </TableCell>
-                      </TableRow>
+                      <TableRow><TableCell colSpan={8} className="text-center py-8 text-muted-foreground">
+                        {hasInventoryFilters ? "No items found matching filters" : "No inventory items yet"}
+                      </TableCell></TableRow>
                     ) : filteredItems.map((item) => {
                       const stockStatus = getStockStatus(item.current_stock, item.min_stock_level)
                       const category = categories.find((c) => c.id === item.category_id)
@@ -489,12 +497,8 @@ export default function ItemsTable({
                           <TableCell className="text-sm">{item.brand || "—"}</TableCell>
                           <TableCell className="text-sm">{category?.name || "—"}</TableCell>
                           <TableCell className="text-right">{item.current_stock} {item.unit}</TableCell>
-                          <TableCell>
-                            <Badge className={stockStatus.color}>{stockStatus.status}</Badge>
-                          </TableCell>
-                          <TableCell className="text-right text-sm">
-                            {formatINR(item.current_stock * item.purchase_price)}
-                          </TableCell>
+                          <TableCell><Badge className={stockStatus.color}>{stockStatus.status}</Badge></TableCell>
+                          <TableCell className="text-right text-sm">{formatINR(item.current_stock * item.purchase_price)}</TableCell>
                           <TableCell className="text-right">
                             <div className="flex items-center justify-end gap-1">
                               <Button variant="ghost" size="sm"
@@ -514,15 +518,14 @@ export default function ItemsTable({
                                   </Button>
                                 </DropdownMenuTrigger>
                                 <DropdownMenuContent align="end">
-                                  <DropdownMenuItem onClick={() => onEditItem(item)}>
+                                  <DropdownMenuItem onClick={() => requestEditItem(item)}>
                                     <Edit className="mr-2 size-4" /> Edit
                                   </DropdownMenuItem>
                                   <DropdownMenuItem onClick={() => handleHistoryClick(item)}>
                                     <History className="mr-2 size-4" /> History
                                   </DropdownMenuItem>
-                                  <DropdownMenuItem
-                                    className="text-red-600"
-                                    onClick={() => { setItemToDelete(item); setDeleteDialogOpen(true) }}>
+                                  <DropdownMenuItem className="text-red-600"
+                                    onClick={() => requestDeleteItem(item)}>
                                     <Trash2 className="mr-2 size-4" /> Delete
                                   </DropdownMenuItem>
                                 </DropdownMenuContent>
@@ -558,9 +561,7 @@ export default function ItemsTable({
                           <Package className="size-5 text-primary" />
                         </div>
                         <div className="min-w-0">
-                          <CardTitle className="text-sm font-semibold leading-tight break-words">
-                            {item.name}
-                          </CardTitle>
+                          <CardTitle className="text-sm font-semibold leading-tight break-words">{item.name}</CardTitle>
                           <CardDescription className="text-xs mt-0.5">
                             {item.sku || "—"}{item.brand ? ` · ${item.brand}` : ""}
                           </CardDescription>
@@ -570,20 +571,17 @@ export default function ItemsTable({
                         <Badge className={stockStatus.color}>{stockStatus.status}</Badge>
                         <DropdownMenu>
                           <DropdownMenuTrigger asChild>
-                            <Button variant="ghost" size="icon" className="size-8">
-                              <MoreHorizontal className="size-4" />
-                            </Button>
+                            <Button variant="ghost" size="icon" className="size-8"><MoreHorizontal className="size-4" /></Button>
                           </DropdownMenuTrigger>
                           <DropdownMenuContent align="end">
-                            <DropdownMenuItem onClick={() => onEditItem(item)}>
+                            <DropdownMenuItem onClick={() => requestEditItem(item)}>
                               <Edit className="mr-2 size-4" /> Edit
                             </DropdownMenuItem>
                             <DropdownMenuItem onClick={() => handleHistoryClick(item)}>
                               <History className="mr-2 size-4" /> History
                             </DropdownMenuItem>
-                            <DropdownMenuItem
-                              className="text-red-600"
-                              onClick={() => { setItemToDelete(item); setDeleteDialogOpen(true) }}>
+                            <DropdownMenuItem className="text-red-600"
+                              onClick={() => requestDeleteItem(item)}>
                               <Trash2 className="mr-2 size-4" /> Delete
                             </DropdownMenuItem>
                           </DropdownMenuContent>
@@ -639,58 +637,40 @@ export default function ItemsTable({
         </>
       )}
 
-      {/* ══════════════════════════════════════════════════════════════════════
-          PRICE LIST VIEW
-      ══════════════════════════════════════════════════════════════════════ */}
+      {/* ═══ PRICE LIST VIEW ═══ */}
       {viewMode === "pricelist" && (
         <>
-          {/* Filter bar */}
           <div className="flex flex-col gap-3">
             <div className="relative">
               <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-              <Input
-                type="search"
-                placeholder="Search products..."
-                className="h-11 pl-10 pr-10"
-                value={productSearch}
-                onChange={(e) => setProductSearch(e.target.value)}
-              />
+              <Input type="search" placeholder="Search products..." className="h-11 pl-10 pr-10"
+                value={productSearch} onChange={(e) => setProductSearch(e.target.value)} />
               {productSearch && (
-                <button
-                  type="button"
-                  onClick={() => setProductSearch("")}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-full p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
-                >
+                <button type="button" onClick={() => setProductSearch("")}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-full p-1 text-muted-foreground hover:bg-muted hover:text-foreground">
                   <X className="size-4" />
                 </button>
               )}
             </div>
-
             <div className="flex items-center gap-2">
               <Select value={productCategory} onValueChange={setProductCategory}>
-                <SelectTrigger className="w-[160px]">
-                  <SelectValue placeholder="All Categories" />
-                </SelectTrigger>
+                <SelectTrigger className="w-[160px]"><SelectValue placeholder="All Categories" /></SelectTrigger>
                 <SelectContent>
                   <SelectItem value="all">All Categories</SelectItem>
-                  {productCategories.map((c) => (
-                    <SelectItem key={c} value={c}>{c}</SelectItem>
-                  ))}
+                  {productCategories.map((c) => <SelectItem key={c} value={c}>{c}</SelectItem>)}
                 </SelectContent>
               </Select>
               {hasProductFilters && (
                 <Button variant="outline" size="sm" onClick={clearProductFilters}
                   className="px-2 text-muted-foreground hover:text-foreground md:px-3">
-                  <X className="size-4 md:mr-1" />
-                  <span className="hidden md:inline">Clear</span>
+                  <X className="size-4 md:mr-1" /><span className="hidden md:inline">Clear</span>
                 </Button>
               )}
-              <Button onClick={onAddItem} className="ml-auto hidden md:inline-flex">
-                <Plus className="mr-2 size-4" />
-                Add Product
+              <Button onClick={requestAddItem} disabled={subscriptionLoading}
+                className="ml-auto hidden md:inline-flex">
+                <Plus className="mr-2 size-4" /> Add Product
               </Button>
             </div>
-
             {!loadingProducts && (
               <p className="text-xs text-muted-foreground">
                 Showing <span className="font-medium text-foreground">{filteredProducts.length}</span> of{" "}
@@ -704,17 +684,14 @@ export default function ItemsTable({
           <Card className="hidden md:block">
             <CardHeader>
               <CardTitle>Price List</CardTitle>
-              <CardDescription>
-                Products and services that autofill in quotations and invoices.
-              </CardDescription>
+              <CardDescription>Products and services that autofill in quotations and invoices.</CardDescription>
             </CardHeader>
             <CardContent>
               <div className="border rounded-lg overflow-hidden">
                 <Table>
                   <TableHeader>
                     <TableRow>
-                      <TableHead>Name</TableHead>
-                      <TableHead>Category</TableHead>
+                      <TableHead>Name</TableHead><TableHead>Category</TableHead>
                       <TableHead>Unit</TableHead>
                       <TableHead className="text-right">Selling Price</TableHead>
                       <TableHead>HSN / SAC</TableHead>
@@ -723,11 +700,7 @@ export default function ItemsTable({
                   </TableHeader>
                   <TableBody>
                     {loadingProducts ? (
-                      <TableRow>
-                        <TableCell colSpan={6} className="text-center py-8 text-muted-foreground">
-                          Loading price list...
-                        </TableCell>
-                      </TableRow>
+                      <TableRow><TableCell colSpan={6} className="text-center py-8 text-muted-foreground">Loading price list...</TableCell></TableRow>
                     ) : filteredProducts.length === 0 ? (
                       <TableRow>
                         <TableCell colSpan={6} className="py-12 text-center">
@@ -748,9 +721,7 @@ export default function ItemsTable({
                           <div>
                             <p className="font-medium">{product.name}</p>
                             {product.description && (
-                              <p className="text-xs text-muted-foreground mt-0.5 line-clamp-1">
-                                {product.description}
-                              </p>
+                              <p className="text-xs text-muted-foreground mt-0.5 line-clamp-1">{product.description}</p>
                             )}
                           </div>
                         </TableCell>
@@ -759,23 +730,18 @@ export default function ItemsTable({
                         <TableCell className="text-right font-medium">
                           {product.selling_price != null ? formatINR(product.selling_price) : "—"}
                         </TableCell>
-                        <TableCell className="text-sm text-muted-foreground">
-                          {product.hsn_code || "—"}
-                        </TableCell>
+                        <TableCell className="text-sm text-muted-foreground">{product.hsn_code || "—"}</TableCell>
                         <TableCell className="text-right">
                           <DropdownMenu>
                             <DropdownMenuTrigger asChild>
-                              <Button variant="ghost" size="icon" className="size-8">
-                                <MoreHorizontal className="size-4" />
-                              </Button>
+                              <Button variant="ghost" size="icon" className="size-8"><MoreHorizontal className="size-4" /></Button>
                             </DropdownMenuTrigger>
                             <DropdownMenuContent align="end">
-                              <DropdownMenuItem onClick={() => onEditProduct?.(product)}>
+                              <DropdownMenuItem onClick={() => requestEditProduct(product)}>
                                 <Edit className="mr-2 size-4" /> Edit
                               </DropdownMenuItem>
-                              <DropdownMenuItem
-                                className="text-red-600"
-                                onClick={() => { setProductToDelete(product); setDeleteProductDialogOpen(true) }}>
+                              <DropdownMenuItem className="text-red-600"
+                                onClick={() => requestDeleteProduct(product)}>
                                 <Trash2 className="mr-2 size-4" /> Delete
                               </DropdownMenuItem>
                             </DropdownMenuContent>
@@ -809,7 +775,6 @@ export default function ItemsTable({
               <Card key={product.id} className="relative">
                 <CardContent className="p-4">
                   <div className="flex items-start justify-between gap-2">
-                    {/* Left: icon + name + meta */}
                     <div className="flex items-start gap-3 min-w-0">
                       <div className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-primary/10 mt-0.5">
                         <Tag className="size-4 text-primary" />
@@ -817,11 +782,8 @@ export default function ItemsTable({
                       <div className="min-w-0 flex-1">
                         <p className="text-sm font-semibold leading-tight break-words">{product.name}</p>
                         {product.description && (
-                          <p className="text-xs text-muted-foreground mt-0.5 line-clamp-2 break-words">
-                            {product.description}
-                          </p>
+                          <p className="text-xs text-muted-foreground mt-0.5 line-clamp-2 break-words">{product.description}</p>
                         )}
-                        {/* Category + Unit row */}
                         <div className="flex flex-wrap items-center gap-1.5 mt-2">
                           {product.category && (
                             <span className="inline-flex items-center rounded-full border border-border bg-muted/60 px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
@@ -841,25 +803,20 @@ export default function ItemsTable({
                         </div>
                       </div>
                     </div>
-
-                    {/* Right: price + menu */}
                     <div className="flex flex-col items-end gap-2 shrink-0">
                       <p className="text-base font-bold text-foreground">
                         {product.selling_price != null ? formatINR(product.selling_price) : "—"}
                       </p>
                       <DropdownMenu>
                         <DropdownMenuTrigger asChild>
-                          <Button variant="ghost" size="icon" className="size-8 -mr-1">
-                            <MoreHorizontal className="size-4" />
-                          </Button>
+                          <Button variant="ghost" size="icon" className="size-8 -mr-1"><MoreHorizontal className="size-4" /></Button>
                         </DropdownMenuTrigger>
                         <DropdownMenuContent align="end">
-                          <DropdownMenuItem onClick={() => onEditProduct?.(product)}>
+                          <DropdownMenuItem onClick={() => requestEditProduct(product)}>
                             <Edit className="mr-2 size-4" /> Edit
                           </DropdownMenuItem>
-                          <DropdownMenuItem
-                            className="text-red-600"
-                            onClick={() => { setProductToDelete(product); setDeleteProductDialogOpen(true) }}>
+                          <DropdownMenuItem className="text-red-600"
+                            onClick={() => requestDeleteProduct(product)}>
                             <Trash2 className="mr-2 size-4" /> Delete
                           </DropdownMenuItem>
                         </DropdownMenuContent>
@@ -873,31 +830,22 @@ export default function ItemsTable({
         </>
       )}
 
-      {/* ══════════════════════════════════════════════════════════════════════
-          FAB — Add (mobile only, works for both modes)
-      ══════════════════════════════════════════════════════════════════════ */}
-      <Button
-        onClick={onAddItem}
+      {/* FAB — mobile only */}
+      <Button onClick={requestAddItem} disabled={subscriptionLoading}
         className="fixed bottom-20 right-4 z-40 h-14 w-14 rounded-full shadow-lg transition-all hover:shadow-xl active:scale-95 md:hidden"
-        aria-label="Add Item"
-      >
+        aria-label="Add Item">
         <Plus className="size-6" />
       </Button>
 
-      {/* ── Dialogs: inventory ─────────────────────────────────────────────── */}
+      {/* Dialogs: inventory */}
       <StockInOutDialog
-        open={stockDialogOpen}
-        onOpenChange={setStockDialogOpen}
-        item={selectedItem}
-        mode={stockDialogMode}
-        orgId={orgId}
-        onSuccess={handleStockSuccess}
+        open={stockDialogOpen} onOpenChange={setStockDialogOpen}
+        item={selectedItem} mode={stockDialogMode}
+        orgId={orgId} onSuccess={handleStockSuccess}
       />
       <StockHistoryDialog
-        open={historyDialogOpen}
-        onOpenChange={setHistoryDialogOpen}
-        item={historyItem}
-        orgId={orgId}
+        open={historyDialogOpen} onOpenChange={setHistoryDialogOpen}
+        item={historyItem} orgId={orgId}
       />
       <AlertDialog open={deleteDialogOpen} onOpenChange={setDeleteDialogOpen}>
         <AlertDialogContent>
@@ -916,7 +864,7 @@ export default function ItemsTable({
         </AlertDialogContent>
       </AlertDialog>
 
-      {/* ── Dialogs: price list ────────────────────────────────────────────── */}
+      {/* Dialogs: price list */}
       <AlertDialog open={deleteProductDialogOpen} onOpenChange={setDeleteProductDialogOpen}>
         <AlertDialogContent>
           <AlertDialogHeader>
@@ -933,6 +881,22 @@ export default function ItemsTable({
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+
+      {/* ✅ NEW: Expired plan modal + plan upgrade modal */}
+      <LimitReachedModal
+        isOpen={showLimitModal}
+        onClose={() => setShowLimitModal(false)}
+        type={limitModalType}
+        onUpgrade={handleViewPlans}
+        limitValue={limitValue}
+        customTitle={limitModalCustom.title}
+        customDescription={limitModalCustom.description}
+      />
+      <PlanSelectionModal
+        isOpen={showPlanModal}
+        onClose={() => setShowPlanModal(false)}
+        onSelectPlan={handleSelectPlan}
+      />
     </div>
   )
 }
