@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useState, useMemo, useRef, type ChangeEvent } from 'react'
+import { useEffect, useState, useMemo, useRef, useCallback, type ChangeEvent } from 'react'
 import { useRouter, useParams } from 'next/navigation'
 import { DashboardLayout } from '@/components/dashboard-layout'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -41,7 +41,7 @@ import {
   CalendarIcon, X, ScanBarcode, Camera, Loader2,
   Wallet, Receipt, IndianRupee, TrendingDown, TrendingUp,
   ImageIcon, MapPin, StickyNote, QrCode, CalendarDays, HandCoins,
-  EyeOff, Tag, Cpu,
+  EyeOff, Tag, Cpu, PackageOpen,
 } from 'lucide-react'
 import { toast } from 'sonner'
 import { AddTechnicianJobModal } from '@/components/add-technician-job-modal'
@@ -74,6 +74,11 @@ interface JobWithCustomer extends TechnicianJob {
   customerName: string | null
 }
 
+interface UsedItem {
+  name: string
+  qty: number
+}
+
 interface HistoryDisplayItem {
   id: string
   completedDate: string | null
@@ -83,6 +88,7 @@ interface HistoryDisplayItem {
   notes: string | null
   photoUrl: string | null
   contractId: string | null
+  items: UsedItem[]
 }
 
 interface TechnicianFund {
@@ -157,6 +163,25 @@ export default function TechnicianDetailPage() {
   const [photoModalUrl, setPhotoModalUrl] = useState<string | null>(null)
   const photoInputRef = useRef<HTMLInputElement>(null)
   const [scanDialogOpen, setScanDialogOpen] = useState(false)
+
+  // ── Items used (complete dialog) ────────────────────────────────────────
+  const [usedItems, setUsedItems] = useState<UsedItem[]>([])
+  const [itemInputName, setItemInputName] = useState('')
+  const [itemInputQty, setItemInputQty] = useState('1')
+  // org-wide suggestions: distinct item names from past completed jobs
+  const [allItemNames, setAllItemNames] = useState<string[]>([])
+  const [showSuggestions, setShowSuggestions] = useState(false)
+  const itemNameInputRef = useRef<HTMLInputElement>(null)
+  const suggestionsRef = useRef<HTMLDivElement>(null)
+
+  // filtered suggestions based on what the user is typing
+  const filteredSuggestions = useMemo(() => {
+    const q = itemInputName.trim().toLowerCase()
+    if (!q) return allItemNames.slice(0, 8)
+    return allItemNames
+      .filter((n) => n.toLowerCase().includes(q) && n.toLowerCase() !== q)
+      .slice(0, 8)
+  }, [itemInputName, allItemNames])
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false)
   const [jobToDelete, setJobToDelete] = useState<JobWithCustomer | null>(null)
   const [deleting, setDeleting] = useState(false)
@@ -390,6 +415,7 @@ export default function TechnicianDetailPage() {
           notes: job.notes,
           photoUrl: job.photo_url,
           contractId: job.contract_id,
+          items: Array.isArray((job as any).items_used) ? (job as any).items_used : [],
         }
       })
 
@@ -432,6 +458,7 @@ export default function TechnicianDetailPage() {
           notes: record.notes,
           photoUrl: record.photo_url,
           contractId: record.contract_id,
+          items: [],
         }
       })
 
@@ -503,6 +530,53 @@ export default function TechnicianDetailPage() {
       setLoadingExpenses(false)
     }
   }
+
+  // ── Load item suggestions from past completed jobs (org-wide) ───────────
+  const loadItemSuggestions = useCallback(async () => {
+    if (!currentOrgId) return
+    try {
+      const { data, error } = await supabase
+        .from('technician_jobs')
+        .select('items_used')
+        .eq('org_id', currentOrgId)
+        .eq('status', 'completed')
+        .not('items_used', 'is', null)
+
+      if (error) { console.error('Failed to load item suggestions:', error); return }
+
+      const nameSet = new Set<string>()
+      ;(data || []).forEach((row: { items_used: unknown }) => {
+        if (Array.isArray(row.items_used)) {
+          ;(row.items_used as UsedItem[]).forEach((item) => {
+            if (item?.name?.trim()) nameSet.add(item.name.trim())
+          })
+        }
+      })
+      setAllItemNames(Array.from(nameSet).sort((a, b) => a.localeCompare(b)))
+    } catch (err) {
+      console.error('Unexpected error loading item suggestions:', err)
+    }
+  }, [currentOrgId])
+
+  useEffect(() => {
+    if (currentOrgId) loadItemSuggestions()
+  }, [currentOrgId, loadItemSuggestions])
+
+  // ── Close suggestion dropdown on outside click ──────────────────────────
+  useEffect(() => {
+    const handleClickOutside = (e: MouseEvent) => {
+      if (
+        suggestionsRef.current &&
+        !suggestionsRef.current.contains(e.target as Node) &&
+        itemNameInputRef.current &&
+        !itemNameInputRef.current.contains(e.target as Node)
+      ) {
+        setShowSuggestions(false)
+      }
+    }
+    document.addEventListener('mousedown', handleClickOutside)
+    return () => document.removeEventListener('mousedown', handleClickOutside)
+  }, [])
 
   // ── Customer info popup ────────────────────────────────────────────────
   const openCustomerInfo = async (customerId: string) => {
@@ -793,11 +867,46 @@ export default function TechnicianDetailPage() {
     }
   }
 
+  // ── Items used helpers ────────────────────────────────────────────────
+  const handleAddUsedItem = () => {
+    const name = itemInputName.trim()
+    if (!name) { toast.error('Enter an item name'); return }
+    const qty = parseFloat(itemInputQty)
+    if (isNaN(qty) || qty <= 0) { toast.error('Enter a valid quantity'); return }
+    // If same name already added, increment qty instead of duplicating
+    const existingIdx = usedItems.findIndex((i) => i.name.toLowerCase() === name.toLowerCase())
+    if (existingIdx !== -1) {
+      setUsedItems((prev) =>
+        prev.map((item, idx) => idx === existingIdx ? { ...item, qty: item.qty + qty } : item)
+      )
+    } else {
+      setUsedItems((prev) => [...prev, { name, qty }])
+    }
+    setItemInputName('')
+    setItemInputQty('1')
+    setShowSuggestions(false)
+    itemNameInputRef.current?.focus()
+  }
+
+  const handleRemoveUsedItem = (index: number) => {
+    setUsedItems((prev) => prev.filter((_, i) => i !== index))
+  }
+
+  const handleSelectSuggestion = (name: string) => {
+    setItemInputName(name)
+    setShowSuggestions(false)
+    document.getElementById('item-qty-input')?.focus()
+  }
+
   // ── Job actions ────────────────────────────────────────────────────────
   const openCompleteDialog = (job: JobWithCustomer) => {
     setJobToComplete(job)
     setFeedbackNotes('')
     clearSelectedPhoto()
+    setUsedItems([])
+    setItemInputName('')
+    setItemInputQty('1')
+    setShowSuggestions(false)
     setCompleteDialogOpen(true)
   }
 
@@ -823,6 +932,9 @@ export default function TechnicianDetailPage() {
         }
       }
 
+      // Save items_used as JSONB on the job row
+      const itemsPayload = usedItems.map((i) => ({ name: i.name, qty: i.qty }))
+
       const { error } = await supabase
         .from('technician_jobs')
         .update({
@@ -830,11 +942,20 @@ export default function TechnicianDetailPage() {
           completed_at: new Date().toISOString(),
           notes: completionNotes,
           photo_url: photoUrl,
+          items_used: itemsPayload,
         })
         .eq('id', jobToComplete.id)
         .eq('org_id', currentOrgId)
 
       if (error) throw error
+
+      // Add newly used item names to local suggestion cache
+      if (itemsPayload.length > 0) {
+        setAllItemNames((prev) => {
+          const combined = new Set([...prev, ...itemsPayload.map((i) => i.name)])
+          return Array.from(combined).sort((a, b) => a.localeCompare(b))
+        })
+      }
 
       if (jobToComplete.contract_id) {
         try {
@@ -883,6 +1004,7 @@ export default function TechnicianDetailPage() {
       setJobToComplete(null)
       setFeedbackNotes('')
       clearSelectedPhoto()
+      setUsedItems([])
       loadTechnicianDetails()
     } catch (error) {
       console.error('Error marking job complete:', error)
@@ -1896,6 +2018,7 @@ export default function TechnicianDetailPage() {
                         <TableHead>Customer</TableHead>
                         <TableHead>Source</TableHead>
                         <TableHead>Notes</TableHead>
+                        <TableHead>Items Used</TableHead>
                         <TableHead>Image</TableHead>
                       </TableRow>
                     </TableHeader>
@@ -1910,6 +2033,21 @@ export default function TechnicianDetailPage() {
                           </TableCell>
                           <TableCell>
                             <span className="text-sm text-muted-foreground line-clamp-2">{job.notes || '—'}</span>
+                          </TableCell>
+                          <TableCell>
+                            {job.items && job.items.length > 0 ? (
+                              <div className="flex flex-col gap-1">
+                                {job.items.map((item, i) => (
+                                  <span key={i} className="inline-flex items-center gap-1 text-xs bg-muted rounded px-1.5 py-0.5 w-fit">
+                                    <PackageOpen className="size-2.5 text-muted-foreground shrink-0" />
+                                    <span className="font-medium">{item.name}</span>
+                                    <span className="text-muted-foreground">×{item.qty}</span>
+                                  </span>
+                                ))}
+                              </div>
+                            ) : (
+                              <span className="text-muted-foreground text-sm">—</span>
+                            )}
                           </TableCell>
                           <TableCell>
                             {job.photoUrl ? (
@@ -1992,6 +2130,17 @@ export default function TechnicianDetailPage() {
                         )}
                       </div>
                       {job.notes && <p className="text-xs text-muted-foreground mt-1 line-clamp-2 italic">{job.notes}</p>}
+                      {job.items && job.items.length > 0 && (
+                        <div className="flex flex-wrap gap-1 mt-1.5">
+                          {job.items.map((item, i) => (
+                            <span key={i} className="inline-flex items-center gap-1 text-xs bg-muted rounded px-1.5 py-0.5">
+                              <PackageOpen className="size-2.5 text-muted-foreground shrink-0" />
+                              <span className="font-medium">{item.name}</span>
+                              <span className="text-muted-foreground">×{item.qty}</span>
+                            </span>
+                          ))}
+                        </div>
+                      )}
                       {job.photoUrl && (
                         <button type="button" onClick={() => setPhotoModalUrl(job.photoUrl)} className="mt-2 block overflow-hidden rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" aria-label={`View photo for ${job.title}`}>
                           <img src={job.photoUrl} alt={`Photo for ${job.title}`} className="h-16 w-16 rounded-md object-cover" />
@@ -2357,43 +2506,164 @@ export default function TechnicianDetailPage() {
 
         {/* Complete Job dialog */}
         <Dialog open={completeDialogOpen} onOpenChange={setCompleteDialogOpen}>
-          <DialogContent className="sm:max-w-md">
+          <DialogContent className="sm:max-w-lg max-h-[90vh] overflow-y-auto">
             <DialogHeader>
-              <DialogTitle>Add Feedback</DialogTitle>
+              <DialogTitle>Complete Job</DialogTitle>
             </DialogHeader>
-            <div className="space-y-4">
+            <div className="space-y-5">
+
+              {/* Feedback notes */}
               <div className="space-y-2">
+                <Label>Feedback / Notes</Label>
                 <Textarea
                   placeholder="Add feedback about this completed work..."
                   value={feedbackNotes}
                   onChange={(e) => setFeedbackNotes(e.target.value)}
-                  className="min-h-24 resize-none"
-                  rows={4}
+                  className="min-h-20 resize-none"
+                  rows={3}
                 />
               </div>
+
+              {/* ── Items Used section ────────────────────────────────── */}
+              <div className="space-y-3">
+                <div className="flex items-center gap-2">
+                  <PackageOpen className="size-4 text-muted-foreground" />
+                  <Label>Items Used</Label>
+                  {usedItems.length > 0 && (
+                    <Badge variant="secondary" className="text-xs">{usedItems.length}</Badge>
+                  )}
+                </div>
+
+                {/* Added items list */}
+                {usedItems.length > 0 && (
+                  <div className="rounded-lg border border-border divide-y divide-border overflow-hidden">
+                    {usedItems.map((item, idx) => (
+                      <div key={idx} className="flex items-center gap-3 px-3 py-2 bg-muted/30">
+                        <PackageOpen className="size-3.5 text-muted-foreground shrink-0" />
+                        <span className="flex-1 text-sm font-medium truncate">{item.name}</span>
+                        <span className="text-xs text-muted-foreground shrink-0">
+                          Qty: <span className="font-semibold text-foreground">{item.qty}</span>
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveUsedItem(idx)}
+                          className="shrink-0 text-muted-foreground hover:text-red-600 transition-colors"
+                          aria-label={`Remove ${item.name}`}
+                        >
+                          <X className="size-3.5" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {/* Input row */}
+                <div className="flex gap-2">
+                  {/* Name input with autocomplete */}
+                  <div className="relative flex-1">
+                    <Input
+                      ref={itemNameInputRef}
+                      placeholder="Item name (e.g. Filter, Oil seal)"
+                      value={itemInputName}
+                      onChange={(e) => {
+                        setItemInputName(e.target.value)
+                        setShowSuggestions(true)
+                      }}
+                      onFocus={() => setShowSuggestions(true)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') { e.preventDefault(); handleAddUsedItem() }
+                        if (e.key === 'Escape') setShowSuggestions(false)
+                      }}
+                      className="h-9 text-sm"
+                      autoComplete="off"
+                    />
+                    {/* Suggestions dropdown */}
+                    {showSuggestions && filteredSuggestions.length > 0 && (
+                      <div
+                        ref={suggestionsRef}
+                        className="absolute z-50 top-full mt-1 left-0 right-0 rounded-md border border-border bg-popover shadow-md overflow-hidden"
+                      >
+                        {filteredSuggestions.map((name) => (
+                          <button
+                            key={name}
+                            type="button"
+                            className="w-full flex items-center gap-2 px-3 py-2 text-sm text-left hover:bg-accent hover:text-accent-foreground transition-colors"
+                            onMouseDown={(e) => {
+                              // mousedown fires before blur so we can capture the click
+                              e.preventDefault()
+                              handleSelectSuggestion(name)
+                            }}
+                          >
+                            <PackageOpen className="size-3 text-muted-foreground shrink-0" />
+                            {name}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Qty input */}
+                  <Input
+                    id="item-qty-input"
+                    type="number"
+                    min="0.01"
+                    step="1"
+                    placeholder="Qty"
+                    value={itemInputQty}
+                    onChange={(e) => setItemInputQty(e.target.value)}
+                    onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); handleAddUsedItem() } }}
+                    className="h-9 w-20 text-sm text-center"
+                  />
+
+                  {/* Add button */}
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="h-9 gap-1 shrink-0"
+                    onClick={handleAddUsedItem}
+                  >
+                    <Plus className="size-3.5" />
+                    Add
+                  </Button>
+                </div>
+                <p className="text-xs text-muted-foreground">
+                  Type an item name — previously used items will appear as suggestions.
+                </p>
+              </div>
+
+              {/* Photo */}
               <div className="space-y-2">
+                <Label>Work Photo (optional)</Label>
                 <input ref={photoInputRef} type="file" accept="image/*" capture="environment" onChange={handlePhotoChange} className="sr-only" />
                 {photoPreviewUrl ? (
                   <div className="relative overflow-hidden rounded-lg border border-border">
-                    <img src={photoPreviewUrl} alt="Selected completed work" className="max-h-56 w-full object-cover" />
+                    <img src={photoPreviewUrl} alt="Selected completed work" className="max-h-48 w-full object-cover" />
                     <Button type="button" variant="secondary" size="sm" onClick={clearSelectedPhoto} className="absolute right-2 top-2">Remove</Button>
                   </div>
                 ) : (
                   <button
                     type="button"
                     onClick={() => photoInputRef.current?.click()}
-                    className="flex w-full flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-input px-4 py-8 text-center text-muted-foreground transition-colors hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    className="flex w-full flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-input px-4 py-6 text-center text-muted-foreground transition-colors hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   >
                     <Camera className="size-6" />
                     <span className="text-sm">Tap to add a photo of the completed work</span>
                   </button>
                 )}
               </div>
-              <div className="flex gap-2 justify-end">
-                <Button type="button" variant="outline" onClick={() => { setCompleteDialogOpen(false); setJobToComplete(null); setFeedbackNotes(''); clearSelectedPhoto() }}>Cancel</Button>
+
+              <div className="flex gap-2 justify-end pt-1">
+                <Button type="button" variant="outline" onClick={() => {
+                  setCompleteDialogOpen(false)
+                  setJobToComplete(null)
+                  setFeedbackNotes('')
+                  clearSelectedPhoto()
+                  setUsedItems([])
+                }}>Cancel</Button>
                 <Button type="button" onClick={handleConfirmComplete} className="gap-2" disabled={isCompleting}>
                   {isCompleting ? <Loader2 className="size-4 animate-spin" /> : <CheckCircle2 className="size-4" />}
-                  {isCompleting ? 'Uploading...' : 'Complete'}
+                  {isCompleting ? 'Saving...' : 'Mark Complete'}
                 </Button>
               </div>
             </div>
