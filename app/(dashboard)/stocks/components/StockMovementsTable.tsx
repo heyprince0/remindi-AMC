@@ -180,12 +180,16 @@ export default function StockMovementsTable({ orgId }: StockMovementsTableProps)
       switch (movement.reason) {
         // ── Money comes IN — we earned selling price ──
         case "Sold":
-        case "Sale":
-          return { amount: sellingRevenue, sign: "+", color: "text-green-600" }
+        case "Sale": {
+          const soldToTechnician = Boolean(movement.technician_id || getTypedTechnicianName(movement.notes))
+          return soldToTechnician
+            ? { amount: technicianRevenue, sign: "+", color: "text-green-600" }
+            : { amount: sellingRevenue, sign: "+", color: "text-green-600" }
+        }
 
-        // ── Consumed for a job/AMC — cost at purchase price ──
+        // ── Used stock is an expense valued at technician price ──
         case "Used":
-          return { amount: technicianRevenue, sign: "+", color: "text-green-600" }
+          return { amount: technicianRevenue, sign: "-", color: "text-red-600" }
         case "Usage":
         case "Job Usage":
         case "AMC Usage":

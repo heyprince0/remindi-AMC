@@ -70,6 +70,7 @@ export default function StockInOutDialog({
   const [notes, setNotes] = useState("")
   const [supplierId, setSupplierId] = useState("")
   const [customerName, setCustomerName] = useState("")
+  const [saleRecipientType, setSaleRecipientType] = useState<"customer" | "technician">("customer")
   const [technicianId, setTechnicianId] = useState("")
   const [technicianName, setTechnicianName] = useState("")
   const [suppliers, setSuppliers] = useState<Array<{ id: string; name: string }>>([])
@@ -84,6 +85,7 @@ export default function StockInOutDialog({
       setNotes("")
       setSupplierId("")
       setCustomerName("")
+      setSaleRecipientType("customer")
       setTechnicianId("")
       setTechnicianName("")
       setError("")
@@ -133,6 +135,13 @@ export default function StockInOutDialog({
       setError("Please select a reason")
       return
     }
+    if (mode === "out" && reason === "Sold") {
+      const recipientName = saleRecipientType === "technician" ? technicianName.trim() : customerName.trim()
+      if (!recipientName) {
+        setError(saleRecipientType === "technician" ? "Please enter a technician name" : "Please enter a customer name")
+        return
+      }
+    }
 
     setLoading(true)
     try {
@@ -160,15 +169,16 @@ export default function StockInOutDialog({
         quantity: quantity,
         reason: reason,
         supplier_id: supplierId || null,
-        technician_id: technicianId || null,
+        technician_id: (reason === "Used" || (reason === "Sold" && saleRecipientType === "technician")) ? technicianId || null : null,
         notes: notes || null,
       }
 
-      if (mode === "out" && customerName.trim()) {
+      const sellsToTechnician = mode === "out" && reason === "Sold" && saleRecipientType === "technician"
+      if (mode === "out" && reason === "Sold" && saleRecipientType === "customer") {
         movementData.customer_name = customerName.trim()
       }
 
-      if (mode === "out" && reason === "Used" && technicianName.trim()) {
+      if (mode === "out" && (reason === "Used" || sellsToTechnician) && technicianName.trim()) {
         const technicianMarker = `${TECHNICIAN_NOTE_PREFIX}${encodeURIComponent(technicianName.trim())}]]`
         movementData.notes = [notes.trim(), technicianMarker].filter(Boolean).join("\n\n")
       }
@@ -294,16 +304,61 @@ export default function StockInOutDialog({
             </div>
           )}
 
-          {/* Customer Name – only for Stock Out with "Sell" reason */}
+          {/* Sell recipient */}
           {showCustomer && (
-            <div className="flex flex-col gap-2">
-              <Label htmlFor="customerName">Customer Name</Label>
-              <Input
-                id="customerName"
-                placeholder="Enter customer name"
-                value={customerName}
-                onChange={(e) => setCustomerName(e.target.value)}
-              />
+            <div className="flex flex-col gap-3">
+              <div className="flex flex-col gap-2">
+                <Label htmlFor="saleRecipientType">Sell to</Label>
+                <Select
+                  value={saleRecipientType}
+                  onValueChange={(value) => {
+                    setSaleRecipientType(value === "technician" ? "technician" : "customer")
+                    setCustomerName("")
+                    setTechnicianId("")
+                    setTechnicianName("")
+                  }}
+                >
+                  <SelectTrigger id="saleRecipientType">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="customer">Customer</SelectItem>
+                    <SelectItem value="technician">Technician</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              {saleRecipientType === "customer" ? (
+                <div className="flex flex-col gap-2">
+                  <Label htmlFor="customerName">Customer Name</Label>
+                  <Input
+                    id="customerName"
+                    placeholder="Enter customer name"
+                    value={customerName}
+                    onChange={(event) => setCustomerName(event.target.value)}
+                  />
+                </div>
+              ) : (
+                <div className="flex flex-col gap-2">
+                  <Label htmlFor="saleTechnicianName">Technician Name</Label>
+                  <Input
+                    id="saleTechnicianName"
+                    list="stock-technician-options"
+                    placeholder="Select or type a technician name"
+                    value={technicianName}
+                    onChange={(event) => {
+                      const name = event.target.value
+                      setTechnicianName(name)
+                      const selected = technicians.find((technician) => technician.name.toLowerCase() === name.trim().toLowerCase())
+                      setTechnicianId(selected?.id ?? "")
+                    }}
+                  />
+                  <datalist id="stock-technician-options">
+                    {technicians.map((technician) => (
+                      <option key={technician.id} value={technician.name} />
+                    ))}
+                  </datalist>
+                </div>
+              )}
             </div>
           )}
 
