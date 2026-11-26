@@ -176,15 +176,32 @@ export default function TechnicianDetailPage() {
 
   // filtered suggestions based on what the user is typing
   // source = DB history (allItemNames) + names already added in this session (usedItems)
-  // so if you add "Filter" first, "Filter" appears as a suggestion for the next item too
+  // Dedupe is case-insensitive; prefix matches rank above substring matches.
   const filteredSuggestions = useMemo(() => {
-    const sessionNames = usedItems.map((i) => i.name)
-    const combined = Array.from(new Set([...allItemNames, ...sessionNames]))
-      .sort((a, b) => a.localeCompare(b))
+    // Merge history + current session, case-insensitive. Session casing wins.
+    const seen = new Map<string, string>()
+    usedItems.forEach((i) => {
+      const t = i.name.trim()
+      if (t) seen.set(t.toLowerCase(), t)
+    })
+    allItemNames.forEach((n) => {
+      const t = n.trim()
+      if (t && !seen.has(t.toLowerCase())) seen.set(t.toLowerCase(), t)
+    })
+    const combined = Array.from(seen.values()).sort((a, b) => a.localeCompare(b))
 
     const q = itemInputName.trim().toLowerCase()
     if (!q) return combined.slice(0, 8)
-    return combined.filter((n) => n.toLowerCase().includes(q)).slice(0, 8)
+
+    // Prefix matches first, then substring matches — feels much smarter while typing
+    const prefix: string[] = []
+    const substring: string[] = []
+    for (const n of combined) {
+      const lower = n.toLowerCase()
+      if (lower.startsWith(q)) prefix.push(n)
+      else if (lower.includes(q)) substring.push(n)
+    }
+    return [...prefix, ...substring].slice(0, 8)
   }, [itemInputName, allItemNames, usedItems])
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false)
   const [jobToDelete, setJobToDelete] = useState<JobWithCustomer | null>(null)
@@ -536,31 +553,24 @@ export default function TechnicianDetailPage() {
   }
 
   // ── Load item suggestions from past completed jobs (org-wide) ───────────
+  // Uses Postgres RPC `get_distinct_item_names(p_org_id uuid)` — dedupe happens
+  // server-side, no pagination, case-insensitive merge happens client-side.
   const loadItemSuggestions = useCallback(async () => {
     if (!currentOrgId) return
     try {
-      const { data, error } = await supabase
-        .from('technician_jobs')
-        .select('items_used')
-        .eq('org_id', currentOrgId)
-        .eq('status', 'completed')
-
-      if (error) { console.error('Failed to load item suggestions:', error); return }
-
-      const nameSet = new Set<string>()
-      ;(data || []).forEach((row: { items_used: unknown }) => {
-        // Supabase can return JSONB as a parsed array or as a JSON string — handle both
-        let items: unknown = row.items_used
-        if (typeof items === 'string') {
-          try { items = JSON.parse(items) } catch { items = [] }
-        }
-        if (Array.isArray(items)) {
-          ;(items as UsedItem[]).forEach((item) => {
-            if (item?.name?.trim()) nameSet.add(item.name.trim())
-          })
-        }
+      const { data, error } = await supabase.rpc('get_distinct_item_names', {
+        p_org_id: currentOrgId,
       })
-      setAllItemNames(Array.from(nameSet).sort((a, b) => a.localeCompare(b)))
+      if (error) {
+        console.error('Failed to load item suggestions:', error)
+        return
+      }
+      const names = Array.isArray(data)
+        ? (data as { name: string }[])
+            .map((r) => r.name?.trim())
+            .filter((n): n is string => !!n)
+        : []
+      setAllItemNames(names)
     } catch (err) {
       console.error('Unexpected error loading item suggestions:', err)
     }
@@ -915,7 +925,7 @@ export default function TechnicianDetailPage() {
     setItemInputName('')
     setItemInputQty('1')
     setShowSuggestions(false)
-    // always fetch fresh suggestions from Supabase when dialog opens
+    // always fetch fresh suggestions when dialog opens
     loadItemSuggestions()
     setCompleteDialogOpen(true)
   }
@@ -2633,6 +2643,11 @@ export default function TechnicianDetailPage() {
                 <p className="text-xs text-muted-foreground">
                   Type an item name — previously used items will appear as suggestions.
                 </p>
+                {allItemNames.length === 0 && usedItems.length === 0 && (
+                  <p className="text-xs text-muted-foreground/70">
+                    No past items yet — items you add here will appear as suggestions next time.
+                  </p>
+                )}
               </div>
 
               {/* Photo */}
