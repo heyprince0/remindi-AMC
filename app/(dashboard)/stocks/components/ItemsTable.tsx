@@ -33,7 +33,7 @@ import PlanSelectionModal from "@/components/billing/PlanSelectionModal"
 interface InventoryItem {
   id: string; org_id: string; name: string; sku: string
   category_id: string | null; brand: string | null; unit: string
-  purchase_price: number; selling_price: number
+  purchase_price: number; selling_price: number; technician_price?: number | null
   current_stock: number; min_stock_level: number
   storage_location: string | null; notes: string | null; image_url: string | null
   is_active: boolean; created_at: string; updated_at: string
@@ -42,7 +42,7 @@ interface InventoryItem {
 interface CatalogProduct {
   id: string; org_id: string; name: string
   description: string | null; unit: string; selling_price: number | null
-  hsn_code: string | null; category: string | null
+  technician_price?: number | null; hsn_code: string | null; category: string | null
   is_active: boolean; created_at: string; updated_at: string
 }
 

@@ -44,6 +44,7 @@ interface StockInOutDialogProps {
 
 const OUT_REASONS = ["Sold", "Used", "Returned", "Adjustment", "Damage", "Sample", "Other"]
 const IN_REASONS = ["Purchase", "Returned", "Adjustment", "Other"]
+const TECHNICIAN_NOTE_PREFIX = "[[technician-name:"
 
 const REASON_DISPLAY_MAP: Record<string, string> = {
   Sold: "Sell",
@@ -70,6 +71,7 @@ export default function StockInOutDialog({
   const [supplierId, setSupplierId] = useState("")
   const [customerName, setCustomerName] = useState("")
   const [technicianId, setTechnicianId] = useState("")
+  const [technicianName, setTechnicianName] = useState("")
   const [suppliers, setSuppliers] = useState<Array<{ id: string; name: string }>>([])
   const [technicians, setTechnicians] = useState<Array<{ id: string; name: string }>>([])
   const [loading, setLoading] = useState(false)
@@ -83,6 +85,7 @@ export default function StockInOutDialog({
       setSupplierId("")
       setCustomerName("")
       setTechnicianId("")
+      setTechnicianName("")
       setError("")
       loadSuppliers()
       loadTechnicians()
@@ -163,6 +166,11 @@ export default function StockInOutDialog({
 
       if (mode === "out" && customerName.trim()) {
         movementData.customer_name = customerName.trim()
+      }
+
+      if (mode === "out" && reason === "Used" && technicianName.trim()) {
+        const technicianMarker = `${TECHNICIAN_NOTE_PREFIX}${encodeURIComponent(technicianName.trim())}]]`
+        movementData.notes = [notes.trim(), technicianMarker].filter(Boolean).join("\n\n")
       }
 
       const { error: movementError } = await supabase
@@ -302,19 +310,25 @@ export default function StockInOutDialog({
           {/* Technician – only for Stock Out with "Used" reason */}
           {showTechnician && (
             <div className="flex flex-col gap-2">
-              <Label htmlFor="technician">Used By Technician</Label>
-              <Select value={technicianId} onValueChange={setTechnicianId}>
-                <SelectTrigger>
-                  <SelectValue placeholder="Select technician" />
-                </SelectTrigger>
-                <SelectContent>
-                  {technicians.map((t) => (
-                    <SelectItem key={t.id} value={t.id}>
-                      {t.name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              <Label htmlFor="technician">Technician</Label>
+              <Input
+                id="technician"
+                list="stock-technician-options"
+                placeholder="Select or type a technician name"
+                value={technicianName}
+                onChange={(event) => {
+                  const name = event.target.value
+                  setTechnicianName(name)
+                  const selected = technicians.find((technician) => technician.name.toLowerCase() === name.trim().toLowerCase())
+                  setTechnicianId(selected?.id ?? "")
+                }}
+              />
+              <datalist id="stock-technician-options">
+                {technicians.map((technician) => (
+                  <option key={technician.id} value={technician.name} />
+                ))}
+              </datalist>
+              <p className="text-xs text-muted-foreground">Choose an existing technician or enter a name.</p>
             </div>
           )}
 
