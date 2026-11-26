@@ -544,14 +544,18 @@ export default function TechnicianDetailPage() {
         .select('items_used')
         .eq('org_id', currentOrgId)
         .eq('status', 'completed')
-        .not('items_used', 'is', null)
 
       if (error) { console.error('Failed to load item suggestions:', error); return }
 
       const nameSet = new Set<string>()
       ;(data || []).forEach((row: { items_used: unknown }) => {
-        if (Array.isArray(row.items_used)) {
-          ;(row.items_used as UsedItem[]).forEach((item) => {
+        // Supabase can return JSONB as a parsed array or as a JSON string — handle both
+        let items: unknown = row.items_used
+        if (typeof items === 'string') {
+          try { items = JSON.parse(items) } catch { items = [] }
+        }
+        if (Array.isArray(items)) {
+          ;(items as UsedItem[]).forEach((item) => {
             if (item?.name?.trim()) nameSet.add(item.name.trim())
           })
         }
@@ -911,6 +915,8 @@ export default function TechnicianDetailPage() {
     setItemInputName('')
     setItemInputQty('1')
     setShowSuggestions(false)
+    // always fetch fresh suggestions from Supabase when dialog opens
+    loadItemSuggestions()
     setCompleteDialogOpen(true)
   }
 
@@ -952,14 +958,6 @@ export default function TechnicianDetailPage() {
         .eq('org_id', currentOrgId)
 
       if (error) throw error
-
-      // Add newly used item names to local suggestion cache
-      if (itemsPayload.length > 0) {
-        setAllItemNames((prev) => {
-          const combined = new Set([...prev, ...itemsPayload.map((i) => i.name)])
-          return Array.from(combined).sort((a, b) => a.localeCompare(b))
-        })
-      }
 
       if (jobToComplete.contract_id) {
         try {
@@ -1010,6 +1008,7 @@ export default function TechnicianDetailPage() {
       clearSelectedPhoto()
       setUsedItems([])
       loadTechnicianDetails()
+      loadItemSuggestions() // re-fetch so new item names appear next time
     } catch (error) {
       console.error('Error marking job complete:', error)
       toast.error('Failed to mark job as complete')
