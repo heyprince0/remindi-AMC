@@ -1288,7 +1288,7 @@ export default function CustomerDetailPage() {
       {/* ── Mobile FAB — hidden on md+ ───────────────────────────────────── */}
       <button
         onClick={() => setFabOpen(true)}
-        className="fixed bottom-6 right-6 z-50 md:hidden flex size-14 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-lg transition-transform hover:scale-105 active:scale-95"
+        className="fixed bottom-[calc(5rem+env(safe-area-inset-bottom))] right-4 z-50 md:hidden flex size-14 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-lg transition-transform hover:scale-105 active:scale-95"
         aria-label="Create document"
       >
         <Plus className="size-6" />
