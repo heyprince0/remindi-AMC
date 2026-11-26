@@ -553,26 +553,52 @@ export default function TechnicianDetailPage() {
   }
 
   // ── Load item suggestions from past completed jobs (org-wide) ───────────
-  // Uses Postgres RPC `get_distinct_item_names(p_org_id uuid)` — dedupe happens
-  // server-side, no pagination, case-insensitive merge happens client-side.
   const loadItemSuggestions = useCallback(async () => {
     if (!currentOrgId) return
     try {
-      const { data, error } = await supabase.rpc('get_distinct_item_names', {
-        p_org_id: currentOrgId,
-      })
-      if (error) {
-        console.error('Failed to load item suggestions:', error)
-        return
+      const namesByKey = new Map<string, string>()
+      const pageSize = 500
+      let offset = 0
+      let hasMore = true
+
+      while (hasMore) {
+        const { data, error } = await supabase
+          .from('technician_jobs')
+          .select('items_used')
+          .eq('org_id', currentOrgId)
+          .eq('status', 'completed')
+          .not('items_used', 'is', null)
+          .range(offset, offset + pageSize - 1)
+
+        if (error) throw error
+
+        for (const row of data ?? []) {
+          let items: unknown = row.items_used
+          if (typeof items === 'string') {
+            try {
+              items = JSON.parse(items)
+            } catch {
+              continue
+            }
+          }
+          if (!Array.isArray(items)) continue
+
+          for (const item of items) {
+            if (!item || typeof item !== 'object' || !('name' in item)) continue
+            const name = typeof item.name === 'string' ? item.name.trim() : ''
+            if (name && !namesByKey.has(name.toLocaleLowerCase())) {
+              namesByKey.set(name.toLocaleLowerCase(), name)
+            }
+          }
+        }
+
+        hasMore = (data?.length ?? 0) === pageSize
+        offset += pageSize
       }
-      const names = Array.isArray(data)
-        ? (data as { name: string }[])
-            .map((r) => r.name?.trim())
-            .filter((n): n is string => !!n)
-        : []
-      setAllItemNames(names)
+
+      setAllItemNames(Array.from(namesByKey.values()).sort((a, b) => a.localeCompare(b)))
     } catch (err) {
-      console.error('Unexpected error loading item suggestions:', err)
+      console.error('Failed to load item suggestions from completed jobs:', err)
     }
   }, [currentOrgId])
 
@@ -1012,13 +1038,21 @@ export default function TechnicianDetailPage() {
       }
 
       toast.success('Job marked as complete!')
+      setAllItemNames((previous) => {
+        const namesByKey = new Map(previous.map((name) => [name.toLocaleLowerCase(), name]))
+        for (const item of itemsPayload) {
+          const name = item.name.trim()
+          if (name) namesByKey.set(name.toLocaleLowerCase(), name)
+        }
+        return Array.from(namesByKey.values()).sort((a, b) => a.localeCompare(b))
+      })
       setCompleteDialogOpen(false)
       setJobToComplete(null)
       setFeedbackNotes('')
       clearSelectedPhoto()
       setUsedItems([])
       loadTechnicianDetails()
-      loadItemSuggestions() // re-fetch so new item names appear next time
+      loadItemSuggestions()
     } catch (error) {
       console.error('Error marking job complete:', error)
       toast.error('Failed to mark job as complete')
