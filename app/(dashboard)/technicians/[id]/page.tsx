@@ -175,13 +175,17 @@ export default function TechnicianDetailPage() {
   const suggestionsRef = useRef<HTMLDivElement>(null)
 
   // filtered suggestions based on what the user is typing
+  // source = DB history (allItemNames) + names already added in this session (usedItems)
+  // so if you add "Filter" first, "Filter" appears as a suggestion for the next item too
   const filteredSuggestions = useMemo(() => {
+    const sessionNames = usedItems.map((i) => i.name)
+    const combined = Array.from(new Set([...allItemNames, ...sessionNames]))
+      .sort((a, b) => a.localeCompare(b))
+
     const q = itemInputName.trim().toLowerCase()
-    if (!q) return allItemNames.slice(0, 8)
-    return allItemNames
-      .filter((n) => n.toLowerCase().includes(q) && n.toLowerCase() !== q)
-      .slice(0, 8)
-  }, [itemInputName, allItemNames])
+    if (!q) return combined.slice(0, 8)
+    return combined.filter((n) => n.toLowerCase().includes(q)).slice(0, 8)
+  }, [itemInputName, allItemNames, usedItems])
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false)
   const [jobToDelete, setJobToDelete] = useState<JobWithCustomer | null>(null)
   const [deleting, setDeleting] = useState(false)
