@@ -17,6 +17,9 @@ interface AddTechnicianJobModalProps {
   technicianId: string
   orgId: string
   userId: string
+  /** When passed from customer page — locks the customer field so user can't change it */
+  customerId?: string
+  customerName?: string
 }
 
 export function AddTechnicianJobModal({
@@ -26,6 +29,8 @@ export function AddTechnicianJobModal({
   technicianId,
   orgId,
   userId,
+  customerId: prefilledCustomerId,
+  customerName: prefilledCustomerName,
 }: AddTechnicianJobModalProps) {
   const [loading, setLoading] = useState(false)
   const [errors, setErrors] = useState<Record<string, string>>({})
@@ -50,17 +55,19 @@ export function AddTechnicianJobModal({
         title: '',
         notes: '',
         dueDate: '',
-        customerId: '',
+        // pre-fill from customer page if provided, otherwise blank
+        customerId: prefilledCustomerId ?? '',
       })
       setErrors({})
       setCustomerSearch('')
       setCustomerDropdownOpen(false)
-      loadCustomers()
+      // only load customer list when the field is NOT locked
+      if (!prefilledCustomerId) loadCustomers()
     } else {
       setCustomerSearch('')
       setCustomerDropdownOpen(false)
     }
-  }, [open])
+  }, [open, prefilledCustomerId])
 
   // Close the customer search dropdown when clicking outside it
   useEffect(() => {
@@ -162,93 +169,115 @@ export function AddTechnicianJobModal({
             {errors.title && <p className="text-xs text-red-500">{errors.title}</p>}
           </div>
 
-          {/* Customer (searchable, optional) */}
+          {/* Customer — locked (pre-filled from customer page) or free-pick */}
           <div className="space-y-2">
             <Label htmlFor="customer">
-              Customer <span className="text-xs text-muted-foreground">(optional)</span>
+              Customer{' '}
+              {!prefilledCustomerId && (
+                <span className="text-xs text-muted-foreground">(optional)</span>
+              )}
             </Label>
-            <div className="relative" ref={customerDropdownRef}>
-              <button
-                type="button"
-                id="customer"
-                onClick={() => !customersLoading && setCustomerDropdownOpen((v) => !v)}
-                disabled={customersLoading}
-                className={`flex w-full items-center justify-between rounded-md border bg-transparent px-3 py-2 text-sm ${
-                  errors.customerId ? 'border-red-500' : 'border-input'
-                } ${customersLoading ? 'opacity-60 cursor-not-allowed' : ''}`}
-              >
-                <span className={selectedCustomer ? '' : 'text-muted-foreground'}>
-                  {customersLoading
-                    ? 'Loading customers...'
-                    : selectedCustomer?.name || 'Select a customer (optional)'}
+
+            {prefilledCustomerId ? (
+              /* ── Locked view: customer is fixed, can't be changed ── */
+              <div className="flex items-center gap-2 rounded-md border border-input bg-muted/40 px-3 py-2 text-sm">
+                <div className="flex size-6 shrink-0 items-center justify-center rounded-full bg-primary/10">
+                  <span className="text-[10px] font-bold text-primary leading-none">
+                    {(prefilledCustomerName ?? 'C').charAt(0).toUpperCase()}
+                  </span>
+                </div>
+                <span className="flex-1 font-medium truncate">
+                  {prefilledCustomerName ?? 'Customer'}
                 </span>
-                <div className="flex items-center gap-1">
-                  {selectedCustomer && (
-                    <span
-                      role="button"
-                      tabIndex={0}
-                      onClick={(e) => {
-                        e.stopPropagation()
-                        setFormData({ ...formData, customerId: '' })
-                        setCustomerSearch('')
-                      }}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter' || e.key === ' ') {
+                <span className="shrink-0 rounded-full bg-primary/10 px-2 py-0.5 text-[10px] font-medium text-primary">
+                  Auto-filled
+                </span>
+              </div>
+            ) : (
+              /* ── Free-pick view: searchable dropdown ── */
+              <div className="relative" ref={customerDropdownRef}>
+                <button
+                  type="button"
+                  id="customer"
+                  onClick={() => !customersLoading && setCustomerDropdownOpen((v) => !v)}
+                  disabled={customersLoading}
+                  className={`flex w-full items-center justify-between rounded-md border bg-transparent px-3 py-2 text-sm ${
+                    errors.customerId ? 'border-red-500' : 'border-input'
+                  } ${customersLoading ? 'opacity-60 cursor-not-allowed' : ''}`}
+                >
+                  <span className={selectedCustomer ? '' : 'text-muted-foreground'}>
+                    {customersLoading
+                      ? 'Loading customers...'
+                      : selectedCustomer?.name || 'Select a customer (optional)'}
+                  </span>
+                  <div className="flex items-center gap-1">
+                    {selectedCustomer && (
+                      <span
+                        role="button"
+                        tabIndex={0}
+                        onClick={(e) => {
                           e.stopPropagation()
                           setFormData({ ...formData, customerId: '' })
                           setCustomerSearch('')
-                        }
-                      }}
-                      className="rounded p-0.5 hover:bg-muted"
-                      aria-label="Clear customer selection"
-                    >
-                      <X className="size-3.5 opacity-60" />
-                    </span>
-                  )}
-                  <ChevronsUpDown className="size-4 opacity-50" />
-                </div>
-              </button>
-
-              {customerDropdownOpen && (
-                <div className="absolute z-50 mt-1 w-full rounded-md border bg-popover shadow-md">
-                  <div className="flex items-center gap-2 border-b px-3 py-2">
-                    <Search className="size-4 opacity-50" />
-                    <input
-                      autoFocus
-                      type="text"
-                      value={customerSearch}
-                      onChange={(e) => setCustomerSearch(e.target.value)}
-                      placeholder="Search customers..."
-                      className="w-full bg-transparent text-sm outline-none placeholder:text-muted-foreground"
-                    />
-                  </div>
-                  <div className="max-h-60 overflow-y-auto p-1">
-                    {customers.length === 0 ? (
-                      <div className="px-2 py-1.5 text-sm text-muted-foreground">No customers available</div>
-                    ) : filteredCustomers.length === 0 ? (
-                      <div className="px-2 py-1.5 text-sm text-muted-foreground">No matching customers</div>
-                    ) : (
-                      filteredCustomers.map((customer) => (
-                        <button
-                          type="button"
-                          key={customer.id}
-                          onClick={() => {
-                            setFormData({ ...formData, customerId: customer.id })
-                            setCustomerDropdownOpen(false)
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.stopPropagation()
+                            setFormData({ ...formData, customerId: '' })
                             setCustomerSearch('')
-                          }}
-                          className={`block w-full rounded-sm px-2 py-1.5 text-left text-sm hover:bg-accent hover:text-accent-foreground ${
-                            customer.id === formData.customerId ? 'bg-accent' : ''
-                          }`}
-                        >
-                          {customer.name}
-                        </button>
-                      ))
+                          }
+                        }}
+                        className="rounded p-0.5 hover:bg-muted"
+                        aria-label="Clear customer selection"
+                      >
+                        <X className="size-3.5 opacity-60" />
+                      </span>
                     )}
+                    <ChevronsUpDown className="size-4 opacity-50" />
                   </div>
-                </div>
-              )}
-            </div>
+                </button>
+
+                {customerDropdownOpen && (
+                  <div className="absolute z-50 mt-1 w-full rounded-md border bg-popover shadow-md">
+                    <div className="flex items-center gap-2 border-b px-3 py-2">
+                      <Search className="size-4 opacity-50" />
+                      <input
+                        autoFocus
+                        type="text"
+                        value={customerSearch}
+                        onChange={(e) => setCustomerSearch(e.target.value)}
+                        placeholder="Search customers..."
+                        className="w-full bg-transparent text-sm outline-none placeholder:text-muted-foreground"
+                      />
+                    </div>
+                    <div className="max-h-60 overflow-y-auto p-1">
+                      {customers.length === 0 ? (
+                        <div className="px-2 py-1.5 text-sm text-muted-foreground">No customers available</div>
+                      ) : filteredCustomers.length === 0 ? (
+                        <div className="px-2 py-1.5 text-sm text-muted-foreground">No matching customers</div>
+                      ) : (
+                        filteredCustomers.map((customer) => (
+                          <button
+                            type="button"
+                            key={customer.id}
+                            onClick={() => {
+                              setFormData({ ...formData, customerId: customer.id })
+                              setCustomerDropdownOpen(false)
+                              setCustomerSearch('')
+                            }}
+                            className={`block w-full rounded-sm px-2 py-1.5 text-left text-sm hover:bg-accent hover:text-accent-foreground ${
+                              customer.id === formData.customerId ? 'bg-accent' : ''
+                            }`}
+                          >
+                            {customer.name}
+                          </button>
+                        ))
+                      )}
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
           </div>
 
           <div className="space-y-2">
