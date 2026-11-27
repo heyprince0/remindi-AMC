@@ -315,6 +315,7 @@ export default function ScanBarcodeDialog({
 
   const handleMainDialogClose = (isOpen: boolean) => {
     if (!isOpen) {
+      scanHandledRef.current = false
       stopScanning()
     }
     onOpenChange(isOpen)
