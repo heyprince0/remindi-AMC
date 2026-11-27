@@ -17,12 +17,13 @@ import {
 } from "@/components/ui/table"
 import { supabase, type Customer, type Contract, type ServiceHistory, type Technician, type CompanyProfile, getDaysUntilService } from "@/lib/supabase"
 import { useAuth } from "@/lib/auth-context"
-import { ArrowLeft, Phone, MapPin, Mail, FileText, Wrench, Calendar, CalendarDays, CalendarRange, PhoneCall, StickyNote, ArrowUpRight, CheckCircle2, Clock, AlertTriangle, Timer, RefreshCw, Download, Share2, Loader2, Banknote, Tag, Cpu, Pencil, Plus } from "lucide-react"
+import { ArrowLeft, Phone, MapPin, Mail, FileText, Wrench, Calendar, CalendarDays, CalendarRange, PhoneCall, StickyNote, ArrowUpRight, CheckCircle2, Clock, AlertTriangle, Timer, RefreshCw, Download, Share2, Loader2, Banknote, Tag, Cpu, Pencil, Plus, UserCheck, HardHat } from "lucide-react"
 import { toast } from "sonner"
 import jsPDF from "jspdf"
 import autoTable from "jspdf-autotable"
 import { renderSingleLogoHeader } from "@/lib/pdf-header-utils"
 import { AddCustomerModal } from "@/components/add-customer-modal"
+import { AddTechnicianJobModal } from "@/components/add-technician-job-modal"
 
 interface ServiceRecord extends ServiceHistory {
   technicianName: string
@@ -107,6 +108,13 @@ export default function CustomerDetailPage() {
   // ── Payment state: keyed by contract_id ─────────────────────────────────────
   const [payments, setPayments] = useState<Record<string, ContractPayment[]>>({})
 
+  // ── Assign Job flow (2-step: pick technician → job details modal) ───────────
+  const [techPickerOpen, setTechPickerOpen] = useState(false)
+  const [assignJobModalOpen, setAssignJobModalOpen] = useState(false)
+  const [selectedTechnicianId, setSelectedTechnicianId] = useState<string | null>(null)
+  const [technicians, setTechnicians] = useState<Technician[]>([])
+  const [loadingTechnicians, setLoadingTechnicians] = useState(false)
+
   useEffect(() => {
     if (user?.id) {
       supabase
@@ -140,6 +148,32 @@ export default function CustomerDetailPage() {
   useEffect(() => {
     if (currentOrgId && customerId) loadCustomerDetails()
   }, [currentOrgId, customerId])
+
+  const openAssignJobPicker = async () => {
+    if (!currentOrgId) return
+    setTechPickerOpen(true)
+    setLoadingTechnicians(true)
+    try {
+      const { data, error } = await supabase
+        .from('technicians')
+        .select('*')
+        .eq('org_id', currentOrgId)
+        .order('name', { ascending: true })
+      if (error) throw error
+      setTechnicians((data as Technician[]) || [])
+    } catch (err) {
+      console.error('Failed to load technicians:', err)
+      toast.error('Could not load technicians')
+    } finally {
+      setLoadingTechnicians(false)
+    }
+  }
+
+  const handleSelectTechnician = (techId: string) => {
+    setSelectedTechnicianId(techId)
+    setTechPickerOpen(false)
+    setAssignJobModalOpen(true)
+  }
 
   const loadCustomerDetails = async () => {
     try {
@@ -665,6 +699,10 @@ export default function CustomerDetailPage() {
               {sharingPdf ? <Loader2 className="size-4 animate-spin" /> : <Share2 className="size-4" />}
               Share
             </Button>
+            <Button variant="outline" size="sm" className="gap-1.5" onClick={openAssignJobPicker}>
+              <HardHat className="size-4" />
+              Assign Job
+            </Button>
             <Button variant="outline" size="sm" className="gap-1.5" onClick={() => setEditModalOpen(true)}>
               <Pencil className="size-4" />
               Edit
@@ -678,6 +716,10 @@ export default function CustomerDetailPage() {
 
         {/* ── Mobile quick-action buttons ── */}
         <div className="flex gap-2 md:hidden">
+          <Button variant="outline" className="flex-1 h-10 gap-1.5 text-xs" onClick={openAssignJobPicker}>
+            <HardHat className="size-3.5" />
+            Assign Job
+          </Button>
           <Button variant="outline" className="flex-1 h-10 gap-1.5 text-xs" onClick={() => setEditModalOpen(true)}>
             <Pencil className="size-3.5" />
             Edit
@@ -1343,6 +1385,101 @@ export default function CustomerDetailPage() {
           </div>
         </DialogContent>
       </Dialog>
+
+      {/* ══════════════════════════════════════════════════════════════
+          STEP 1 — TECHNICIAN PICKER
+      ═══════════════════════════════════════════════════════════════ */}
+      <Dialog open={techPickerOpen} onOpenChange={setTechPickerOpen}>
+        <DialogContent className="sm:max-w-sm">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <HardHat className="size-5 text-primary" />
+              Select Technician
+            </DialogTitle>
+            <DialogDescription>
+              {customer?.name
+                ? `Pick who will handle this job for ${customer.name}.`
+                : 'Pick a technician to assign this job to.'}
+            </DialogDescription>
+          </DialogHeader>
+
+          {loadingTechnicians ? (
+            <div className="flex items-center justify-center py-8">
+              <Loader2 className="size-5 animate-spin text-muted-foreground" />
+            </div>
+          ) : technicians.length === 0 ? (
+            <div className="flex flex-col items-center gap-2 py-8 text-center text-muted-foreground">
+              <HardHat className="size-8 opacity-30" />
+              <p className="text-sm">No technicians found. Add technicians first.</p>
+            </div>
+          ) : (
+            <div className="flex flex-col gap-2 max-h-72 overflow-y-auto py-1 pr-1">
+              {technicians.map((tech) => (
+                <button
+                  key={tech.id}
+                  type="button"
+                  onClick={() => handleSelectTechnician(tech.id)}
+                  className="flex items-center gap-3 rounded-lg border border-border bg-card px-3 py-2.5 text-left transition-colors hover:bg-accent hover:border-primary/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  <div className="flex size-9 shrink-0 items-center justify-center rounded-full bg-primary/10 border border-primary/20">
+                    <span className="text-sm font-bold text-primary leading-none">
+                      {tech.name.charAt(0).toUpperCase()}
+                    </span>
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <p className="text-sm font-medium truncate">{tech.name}</p>
+                    {tech.phone && (
+                      <p className="text-xs text-muted-foreground truncate">{tech.phone}</p>
+                    )}
+                  </div>
+                  <span
+                    className={[
+                      'shrink-0 rounded-full px-2 py-0.5 text-[10px] font-medium border',
+                      tech.status === 'available'
+                        ? 'bg-green-100 text-green-700 border-green-200 dark:bg-green-900/30 dark:text-green-400'
+                        : tech.status === 'busy'
+                        ? 'bg-yellow-100 text-yellow-700 border-yellow-200 dark:bg-yellow-900/30 dark:text-yellow-400'
+                        : 'bg-muted text-muted-foreground border-border',
+                    ].join(' ')}
+                  >
+                    {tech.status ?? 'unknown'}
+                  </span>
+                </button>
+              ))}
+            </div>
+          )}
+
+          <div className="flex justify-end pt-1">
+            <Button variant="outline" size="sm" onClick={() => setTechPickerOpen(false)}>
+              Cancel
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      {/* ══════════════════════════════════════════════════════════════
+          STEP 2 — JOB DETAILS MODAL
+          AddTechnicianJobModal already handles all job fields.
+          customerId pre-fills the customer selector inside the modal.
+      ═══════════════════════════════════════════════════════════════ */}
+      {user && currentOrgId && selectedTechnicianId && (
+        <AddTechnicianJobModal
+          open={assignJobModalOpen}
+          onOpenChange={(open) => {
+            setAssignJobModalOpen(open)
+            if (!open) setSelectedTechnicianId(null)
+          }}
+          onSuccess={() => {
+            setAssignJobModalOpen(false)
+            setSelectedTechnicianId(null)
+            toast.success('Job assigned successfully!')
+          }}
+          technicianId={selectedTechnicianId}
+          orgId={currentOrgId}
+          userId={user.id}
+          customerId={customerId}
+        />
+      )}
 
     </DashboardLayout>
   )
