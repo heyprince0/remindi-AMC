@@ -23,7 +23,7 @@ import {
 } from "@/components/ui/select"
 import { supabase, type ServiceHistory, type Contract, type Technician, type Customer, type CompanyProfile } from "@/lib/supabase"
 import { useAuth } from "@/lib/auth-context"
-import { Search, Download, Calendar, CheckCircle2, XCircle, Clock, FileText } from "lucide-react"
+import { Search, Download, Calendar, CheckCircle2, XCircle, Clock, FileText, X } from "lucide-react"
 import { ExportModal } from "@/components/export-modal"
 import { toast } from "sonner"
 
@@ -86,6 +86,9 @@ export default function ServiceHistoryPage() {
   const [loading, setLoading] = useState(true)
   const [searchTerm, setSearchTerm] = useState("")
   const [filterMonth, setFilterMonth] = useState("all")
+  // --- New: day-range filter state ---
+  const [filterFromDate, setFilterFromDate] = useState("")
+  const [filterToDate, setFilterToDate] = useState("")
   const [exportModalOpen, setExportModalOpen] = useState(false)
 
   // --- Org state ---
@@ -175,6 +178,8 @@ export default function ServiceHistoryPage() {
 
   const handleFilter = () => {
     let filtered = serviceRecords
+
+    // 1. Text search
     if (searchTerm) {
       filtered = filtered.filter(r =>
         r.customerName.toLowerCase().includes(searchTerm.toLowerCase()) ||
@@ -182,6 +187,8 @@ export default function ServiceHistoryPage() {
         r.technicianName.toLowerCase().includes(searchTerm.toLowerCase())
       )
     }
+
+    // 2. Month filter
     if (filterMonth !== 'all') {
       const monthNum = parseInt(filterMonth)
       filtered = filtered.filter(r => {
@@ -190,17 +197,48 @@ export default function ServiceHistoryPage() {
         return date.getMonth() === monthNum
       })
     }
+
+    // 3. Day-range filter (From date)
+    if (filterFromDate) {
+      const from = new Date(filterFromDate)
+      from.setHours(0, 0, 0, 0)
+      filtered = filtered.filter(r => {
+        if (!r.service_date) return false
+        return new Date(r.service_date) >= from
+      })
+    }
+
+    // 4. Day-range filter (To date)
+    if (filterToDate) {
+      const to = new Date(filterToDate)
+      to.setHours(23, 59, 59, 999)
+      filtered = filtered.filter(r => {
+        if (!r.service_date) return false
+        return new Date(r.service_date) <= to
+      })
+    }
+
     setFilteredRecords(filtered)
   }
 
   useEffect(() => {
     handleFilter()
-  }, [searchTerm, filterMonth, serviceRecords])
+  }, [searchTerm, filterMonth, filterFromDate, filterToDate, serviceRecords])
 
   const formatDate = (dateStr: string) => {
     if (!dateStr) return '—'
     const d = new Date(dateStr)
     return d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })
+  }
+
+  const hasActiveFilters =
+    !!searchTerm || filterMonth !== 'all' || !!filterFromDate || !!filterToDate
+
+  const resetFilters = () => {
+    setSearchTerm("")
+    setFilterMonth("all")
+    setFilterFromDate("")
+    setFilterToDate("")
   }
 
   return (
@@ -224,8 +262,9 @@ export default function ServiceHistoryPage() {
         </div>
 
         {/* ── Standalone Filter Bar (no card) ── */}
-        <div className="flex flex-col gap-4 md:flex-row md:items-center flex-wrap">
-          <div className="relative flex-1 min-w-[150px]">
+        <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:flex-wrap">
+          {/* Search */}
+          <div className="relative flex-1 min-w-[200px]">
             <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
             <Input
               type="search"
@@ -236,18 +275,62 @@ export default function ServiceHistoryPage() {
             />
           </div>
 
-          <Select value={filterMonth} onValueChange={setFilterMonth}>
-            <SelectTrigger className="w-[160px]">
-              <SelectValue placeholder="Month" />
-            </SelectTrigger>
-            <SelectContent>
-              {MONTHS.map((month) => (
-                <SelectItem key={month.value} value={month.value}>
-                  {month.label}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+          {/* Date range + month */}
+          <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+            {/* From → To range */}
+            <div className="flex items-center gap-2">
+              <div className="relative flex-1 sm:flex-none">
+                <Calendar className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+                <Input
+                  type="date"
+                  aria-label="From date"
+                  className="w-full sm:w-[155px] pl-9"
+                  value={filterFromDate}
+                  max={filterToDate || undefined}
+                  onChange={(e) => setFilterFromDate(e.target.value)}
+                />
+              </div>
+              <span className="text-sm text-muted-foreground shrink-0">to</span>
+              <div className="relative flex-1 sm:flex-none">
+                <Calendar className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+                <Input
+                  type="date"
+                  aria-label="To date"
+                  className="w-full sm:w-[155px] pl-9"
+                  value={filterToDate}
+                  min={filterFromDate || undefined}
+                  onChange={(e) => setFilterToDate(e.target.value)}
+                />
+              </div>
+            </div>
+
+            {/* Month */}
+            <Select value={filterMonth} onValueChange={setFilterMonth}>
+              <SelectTrigger className="w-full sm:w-[160px]">
+                <SelectValue placeholder="Month" />
+              </SelectTrigger>
+              <SelectContent>
+                {MONTHS.map((month) => (
+                  <SelectItem key={month.value} value={month.value}>
+                    {month.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+
+          {/* Clear filters */}
+          {hasActiveFilters && (
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={resetFilters}
+              className="shrink-0 self-start lg:self-auto"
+            >
+              <X className="mr-1 size-4" />
+              Clear
+            </Button>
+          )}
         </div>
 
         {/* Desktop: Service History Table */}
@@ -299,7 +382,7 @@ export default function ServiceHistoryPage() {
           </CardContent>
         </Card>
 
-        {/* Mobile: Service History Cards – Customer now visible with label */}
+        {/* Mobile: Service History Cards */}
         <div className="flex flex-col gap-4 md:hidden">
           {loading ? (
             <div className="text-center py-8 text-muted-foreground">Loading service history...</div>
@@ -311,7 +394,7 @@ export default function ServiceHistoryPage() {
                 Showing{" "}
                 <span className="font-medium text-foreground">{filteredRecords.length}</span>{" "}
                 records{" "}
-                {searchTerm || filterMonth !== 'all' ? 'matching filters' : 'in total'}
+                {hasActiveFilters ? 'matching filters' : 'in total'}
               </p>
 
               {filteredRecords.map((record) => (
@@ -338,7 +421,6 @@ export default function ServiceHistoryPage() {
                   </CardHeader>
                   <CardContent className="space-y-3">
                     <div className="grid grid-cols-2 gap-x-4 gap-y-3">
-                      {/* Customer field – always shown with label */}
                       <div>
                         <p className="text-xs text-muted-foreground mb-0.5">Customer</p>
                         <p className="text-sm font-medium">{record.customerName}</p>
