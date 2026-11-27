@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -130,11 +130,13 @@ export function AddCustomerModal({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-md max-h-[90vh] overflow-y-auto">
-        <DialogHeader>
+      <DialogContent className="flex max-h-[min(92dvh,760px)] w-[calc(100%-1rem)] max-w-md flex-col gap-0 overflow-hidden p-0 sm:w-full">
+        <DialogHeader className="shrink-0 border-b px-5 pb-4 pt-5 text-left sm:px-6">
           <DialogTitle>{editingCustomer ? 'Edit Customer' : 'Add New Customer'}</DialogTitle>
+          <DialogDescription>Add contact details so you can find this customer later.</DialogDescription>
         </DialogHeader>
-        <form onSubmit={handleSubmit} className="space-y-4">
+        <form onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col">
+          <div className="flex flex-col gap-4 overflow-y-auto px-5 py-5 sm:px-6">
           {/* Name */}
           <div className="space-y-2">
             <Label htmlFor="name">Name <span className="text-red-500">*</span></Label>
@@ -177,7 +179,7 @@ export function AddCustomerModal({
 
           {/* Brand & Machine Name — only rendered when the current service type collects them */}
           {(showBrand || showMachineName) && (
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               {showBrand && (
                 <div className="space-y-2">
                   <Label htmlFor="brand">
@@ -221,11 +223,12 @@ export function AddCustomerModal({
             />
           </div>
 
-          <div className="flex gap-2 justify-end pt-2">
-            <Button type="button" variant="outline" onClick={() => onOpenChange(false)} disabled={loading}>
+          </div>
+          <div className="flex shrink-0 flex-col-reverse gap-2 border-t bg-background px-5 py-4 sm:flex-row sm:justify-end sm:px-6">
+            <Button type="button" variant="outline" className="min-h-11 w-full sm:w-auto" onClick={() => onOpenChange(false)} disabled={loading}>
               Cancel
             </Button>
-            <Button type="submit" disabled={loading}>
+            <Button type="submit" className="min-h-11 w-full sm:w-auto" disabled={loading}>
               {loading
                 ? <Loader2 className="mr-2 size-4 animate-spin" />
                 : editingCustomer ? 'Update Customer' : 'Save Customer'}

@@ -67,6 +67,8 @@ export default function ScanBarcodeDialog({
   onRefresh,
 }: ScanBarcodeDialogProps) {
   const scannerRef = useRef<Html5QrcodeScanner | null>(null)
+  const animationFrameRef = useRef<number | null>(null)
+  const scanHandledRef = useRef(false)
   const [scanning, setScanning] = useState(false)
   const [scannedCode, setScannedCode] = useState<string | null>(null)
   const [foundItem, setFoundItem] = useState<InventoryItem | null>(null)
@@ -82,32 +84,38 @@ export default function ScanBarcodeDialog({
   const [showLimitModal, setShowLimitModal] = useState(false)
 
   useEffect(() => {
-    if (open && scanning === false) {
-      waitForElementAndStart()
+    if (!open || scanning || showConfirmDialog || stockDialogOpen || addItemSheetOpen) return
+
+    const waitForElementAndStart = () => {
+      if (!open) return
+      const container = document.getElementById("barcode-scanner-container")
+      if (container) {
+        startScanning()
+      } else {
+        animationFrameRef.current = requestAnimationFrame(waitForElementAndStart)
+      }
     }
-  }, [open])
+
+    animationFrameRef.current = requestAnimationFrame(waitForElementAndStart)
+    return () => {
+      if (animationFrameRef.current !== null) {
+        cancelAnimationFrame(animationFrameRef.current)
+        animationFrameRef.current = null
+      }
+    }
+  }, [open, scanning, showConfirmDialog, stockDialogOpen, addItemSheetOpen])
 
   useEffect(() => {
     return () => {
+      if (animationFrameRef.current !== null) {
+        cancelAnimationFrame(animationFrameRef.current)
+      }
       stopScanning()
     }
   }, [])
 
-  // Waits for the Dialog portal to actually mount "barcode-scanner-container"
-  // into the DOM before starting the scanner. Radix/shadcn Dialog renders its
-  // content through a portal, which lands one render tick after `open`
-  // becomes true — so calling startScanning() directly on [open] can race
-  // ahead of the DOM and fail with "Element with id=... not found".
-  const waitForElementAndStart = () => {
-    const el = document.getElementById("barcode-scanner-container")
-    if (el) {
-      startScanning()
-    } else {
-      requestAnimationFrame(waitForElementAndStart)
-    }
-  }
-
   const startScanning = async () => {
+    if (scannerRef.current || scanHandledRef.current) return
     try {
       setScanning(true)
 
@@ -125,7 +133,10 @@ export default function ScanBarcodeDialog({
         "barcode-scanner-container",
         {
           fps: 10,
-          qrbox: { width: 250, height: 250 },
+          qrbox: (viewfinderWidth, viewfinderHeight) => {
+            const size = Math.floor(Math.min(250, viewfinderWidth * 0.78, viewfinderHeight * 0.58))
+            return { width: size, height: size }
+          },
           supportedFormats: formats,
           rememberLastUsedCamera: true,
         },
@@ -160,10 +171,11 @@ export default function ScanBarcodeDialog({
   }
 
   const stopScanning = async () => {
-    if (scannerRef.current) {
+    const scanner = scannerRef.current
+    scannerRef.current = null
+    if (scanner) {
       try {
-        await scannerRef.current.clear()
-        scannerRef.current = null
+        await scanner.clear()
       } catch (error) {
         console.error("[v0] Error stopping scanner:", error)
       }
@@ -172,7 +184,8 @@ export default function ScanBarcodeDialog({
   }
 
   const handleScan = async (code: string) => {
-    // Stop scanning immediately
+    if (scanHandledRef.current) return
+    scanHandledRef.current = true
     await stopScanning()
     setScannedCode(code)
 
@@ -298,9 +311,6 @@ export default function ScanBarcodeDialog({
     setShowConfirmDialog(false)
     setScannedCode(null)
     setFoundItem(null)
-    if (scanning) {
-      waitForElementAndStart()
-    }
   }
 
   const handleMainDialogClose = (isOpen: boolean) => {
@@ -314,7 +324,7 @@ export default function ScanBarcodeDialog({
     <>
       {/* Main Scan Dialog */}
       <Dialog open={open && !showConfirmDialog && !stockDialogOpen && !addItemSheetOpen} onOpenChange={handleMainDialogClose}>
-        <DialogContent className="max-w-lg">
+        <DialogContent className="w-[calc(100%-1rem)] max-w-lg gap-4 overflow-hidden p-4 sm:p-6">
           <DialogHeader>
             <DialogTitle>Scan Barcode or QR Code</DialogTitle>
             <DialogDescription>
@@ -324,8 +334,8 @@ export default function ScanBarcodeDialog({
 
           <div
             id="barcode-scanner-container"
-            className="rounded-lg overflow-hidden bg-background"
-            style={{ width: "100%", minHeight: "300px" }}
+            className="min-h-[260px] w-full overflow-hidden rounded-lg bg-background sm:min-h-[320px] [&_video]:max-h-[55dvh] [&_video]:object-cover [&_#html5-qrcode-anchor-scan-type-change]:text-sm [&_#html5-qrcode-button-camera-permission]:min-h-11 [&_#html5-qrcode-button-camera-start]:min-h-11 [&_#html5-qrcode-button-camera-stop]:min-h-11 [&_#html5-qrcode-button-file-selection]:min-h-11"
+            style={{ width: "100%" }}
           />
         </DialogContent>
       </Dialog>
