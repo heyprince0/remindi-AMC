@@ -329,6 +329,9 @@ export default function CustomerDetailPage() {
         body: [
           ["Name", safeStr(customer.name)],
           ["Phone", safeStr(customer.phone)],
+          ...(customer.alternate_phone
+            ? [["Alternate Phone", safeStr(customer.alternate_phone)]]
+            : []),
           ["Address", safeStr(customer.address)],
           ...((customer as any).brand ? [["Brand", safeStr((customer as any).brand)]] : []),
           ...((customer as any).machine_name ? [["Machine Name", safeStr((customer as any).machine_name)]] : []),
@@ -767,6 +770,24 @@ export default function CustomerDetailPage() {
                 </a>
               </div>
             </div>
+
+            {/* Alternate Phone — only shown when present */}
+            {customer.alternate_phone && (
+              <div className="flex items-center gap-3">
+                <div className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-muted">
+                  <PhoneCall className="size-3.5 text-muted-foreground" />
+                </div>
+                <div>
+                  <p className="text-[10px] text-muted-foreground uppercase tracking-wide">Alternate Phone</p>
+                  <a
+                    href={`tel:${customer.alternate_phone}`}
+                    className="font-medium text-primary hover:underline text-sm"
+                  >
+                    {customer.alternate_phone}
+                  </a>
+                </div>
+              </div>
+            )}
 
             {customer.email && (
               <div className="flex items-center gap-3">
