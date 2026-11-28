@@ -15,7 +15,7 @@ export function DoneButton({ task, done, onComplete, size = 'default' }: { task:
     setBusy(true)
     try {
       const result = await completeTask(task)
-      if (!result.alreadyDone) { setBurst(true); window.setTimeout(() => setBurst(false), 500); toast.success(`Done! +${result.xp} XP`, { icon: task.icon }); onComplete() }
+      if (!result.alreadyDone) { setBurst(true); window.setTimeout(() => setBurst(false), 500); toast.success('Task completed', { icon: task.icon }); onComplete() }
       else onComplete()
     } catch { toast.error('Could not save completion. Please try again.') }
     finally { setBusy(false) }

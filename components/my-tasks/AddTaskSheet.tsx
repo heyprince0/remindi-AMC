@@ -77,8 +77,6 @@ const PRIORITIES: { value: Priority; dot: string; label: string }[] = [
   { value: 'high',   dot: 'bg-rose-500',    label: 'High'   },
 ]
 
-const XP_OPTIONS = [5, 10, 20, 50]
-
 const STREAK_MILESTONES = [
   { days: 7,  label: '1 week'    },
   { days: 30, label: '1 month'   },
@@ -97,7 +95,6 @@ type FormData = {
   icon:             string
   color:            string
   target_streak:    number
-  xp_per_completion: number
 }
 
 const INITIAL_FORM: FormData = {
@@ -110,7 +107,6 @@ const INITIAL_FORM: FormData = {
   icon:              '✅',
   color:             COLOR_OPTIONS[0].hex,
   target_streak:     7,
-  xp_per_completion: 10,
 }
 
 // ─── Props ─────────────────────────────────────────────────────────────────────
@@ -137,7 +133,6 @@ function taskToForm(task: Task): FormData {
     icon:              task.icon,
     color:             task.color,
     target_streak:     task.target_streak,
-    xp_per_completion: task.xp_per_completion,
   }
 }
 
@@ -306,6 +301,7 @@ export function AddTaskSheet({
       description: form.description.trim() || null,
       week_day:    form.frequency === 'weekly'  ? form.week_day  : null,
       month_day:   form.frequency === 'monthly' ? form.month_day : null,
+      xp_per_completion: 0,
       updated_at:  new Date().toISOString(),
     }
 
@@ -621,11 +617,11 @@ export function AddTaskSheet({
               <Separator />
 
               {/* ───────────────────────────────────────────────────── */}
-              {/* SECTION 4 — Gamification                              */}
+              {/* SECTION 4 — Streak goal                               */}
               {/* ───────────────────────────────────────────────────── */}
               <Section
-                title="Goals & rewards"
-                hint="Set a streak target and XP reward to stay motivated."
+                title="Streak goal"
+                hint="Set a target streak to help build your routine."
               >
                 {/* Streak slider */}
                 <div className="flex flex-col gap-3">
@@ -658,36 +654,6 @@ export function AddTaskSheet({
                   </div>
                 </div>
 
-                {/* XP per completion */}
-                <Field id="task-xp" label="XP per completion">
-                  <div
-                    role="radiogroup"
-                    aria-label="XP per completion"
-                    className="grid grid-cols-4 gap-2"
-                  >
-                    {XP_OPTIONS.map(xp => (
-                      <button
-                        key={xp}
-                        type="button"
-                        role="radio"
-                        aria-checked={form.xp_per_completion === xp}
-                        onClick={() => update('xp_per_completion', xp)}
-                        className={[
-                          'flex flex-col items-center gap-0.5 rounded-lg border py-2.5 text-sm font-semibold transition-colors',
-                          form.xp_per_completion === xp
-                            ? 'border-transparent bg-foreground text-background'
-                            : 'border-border bg-background text-muted-foreground hover:text-foreground',
-                        ].join(' ')}
-                      >
-                        {xp}
-                        <span className="text-[10px] font-normal opacity-70">XP</span>
-                      </button>
-                    ))}
-                  </div>
-                  <p className="text-xs text-muted-foreground">
-                    Higher XP for harder habits — you earn this every time you mark it done.
-                  </p>
-                </Field>
               </Section>
 
             </div>

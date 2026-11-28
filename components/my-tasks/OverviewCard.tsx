@@ -6,11 +6,11 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Task } from './task-utils'
 
 export type DailyPoint = { date: string; score: number }
-export function OverviewCard({ tasks, todayDone, points, range, onRangeChange, monthChange, monthlyXp }: { tasks: Task[]; todayDone: Set<string>; points: DailyPoint[]; range: string; onRangeChange: (v: string) => void; monthChange: number; monthlyXp: number }) {
+export function OverviewCard({ tasks, todayDone, points, range, onRangeChange, monthChange }: { tasks: Task[]; todayDone: Set<string>; points: DailyPoint[]; range: string; onRangeChange: (v: string) => void; monthChange: number }) {
   const active = tasks.filter(t => t.is_active && t.frequency === 'daily')
   const score = active.length ? Math.round(active.filter(t => todayDone.has(t.id)).length / active.length * 100) : 0
   const longest = Math.max(0, ...tasks.map(t => t.current_streak || 0))
-  const stats = useMemo(() => [{ label: 'Today score', value: `${score}%` }, { label: 'Month', value: `${monthChange >= 0 ? '+' : ''}${monthChange}%` }, { label: 'Best streak', value: `${longest} days` }, { label: 'XP this month', value: monthlyXp.toLocaleString() }], [score, monthChange, longest, monthlyXp])
+  const stats = useMemo(() => [{ label: 'Today score', value: `${score}%` }, { label: 'Month', value: `${monthChange >= 0 ? '+' : ''}${monthChange}%` }, { label: 'Best streak', value: `${longest} days` }], [score, monthChange, longest])
   return <section className="rounded-2xl bg-[#0f172a] p-5 text-white shadow-lg sm:p-6" aria-label="Task progress overview">
     <div className="flex flex-col gap-6 lg:flex-row lg:items-center">
       <div className="flex items-center gap-5">
