@@ -43,6 +43,7 @@ export function AddCustomerModal({
   const [formData, setFormData] = useState({
     name: '',
     phone: '',
+    alternate_phone: '',
     address: '',
     brand: '',
     machine_name: '',
@@ -54,8 +55,8 @@ export function AddCustomerModal({
       setFormData({
         name: editingCustomer.name || '',
         phone: editingCustomer.phone || '',
+        alternate_phone: editingCustomer.alternate_phone || '',
         address: editingCustomer.address || '',
-        // Only keep machine details if this service type collects them
         brand: showBrand ? editingCustomer.brand || '' : '',
         machine_name: showMachineName ? editingCustomer.machine_name || '' : '',
         notes: editingCustomer.notes || '',
@@ -64,6 +65,7 @@ export function AddCustomerModal({
       setFormData({
         name: '',
         phone: '',
+        alternate_phone: '',
         address: '',
         brand: '',
         machine_name: '',
@@ -91,8 +93,8 @@ export function AddCustomerModal({
       const customerData = {
         name: formData.name.trim(),
         phone: formData.phone.trim(),
+        alternate_phone: formData.alternate_phone.trim() || null,
         address: formData.address.trim(),
-        // Persist null when the field isn't applicable to this service type
         brand: showBrand ? formData.brand.trim() || null : null,
         machine_name: showMachineName ? formData.machine_name.trim() || null : null,
         notes: formData.notes.trim() || null,
@@ -153,12 +155,28 @@ export function AddCustomerModal({
             <Label htmlFor="phone">Phone <span className="text-red-500">*</span></Label>
             <Input
               id="phone"
+              type="tel"
               placeholder="Phone number"
               value={formData.phone}
               onChange={e => field('phone', e.target.value)}
               className={errors.phone ? 'border-red-500' : ''}
             />
             {errors.phone && <p className="text-xs text-red-500">{errors.phone}</p>}
+          </div>
+
+          {/* Alternate Phone (optional) */}
+          <div className="space-y-2">
+            <Label htmlFor="alternate_phone">
+              Alternate Phone{' '}
+              <span className="text-muted-foreground text-xs">(optional)</span>
+            </Label>
+            <Input
+              id="alternate_phone"
+              type="tel"
+              placeholder="Alternate phone number"
+              value={formData.alternate_phone}
+              onChange={e => field('alternate_phone', e.target.value)}
+            />
           </div>
 
           {/* Address */}
