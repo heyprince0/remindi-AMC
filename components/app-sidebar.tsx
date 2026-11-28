@@ -21,6 +21,7 @@ import {
   Package,
   ClipboardList,
   Wallet,
+  ListTodo,
 } from "lucide-react"
 import {
   Sidebar,
@@ -47,6 +48,7 @@ const memberNavItems = [
   { title: "Invoices", icon: Receipt, href: "/invoices" },
   { title: "Delivery Challans", icon: FileText, href: "/delivery-challans" },
   { title: "Work Reports", icon: ClipboardList, href: "/daily-work-reports" },
+  { title: "My Tasks", icon: ListTodo, href: "/dashboard/my-tasks" },
   { title: "Technicians", icon: Wrench, href: "/technicians" },
   // Attendance removed from sidebar — owners/managers reach it from the Technicians page.
   { title: "Inventory", icon: Package, href: "/stocks" },
@@ -234,7 +236,7 @@ export function AppSidebar() {
                 <SidebarMenuItem key={item.title}>
                   <SidebarMenuButton
                     asChild
-                    isActive={pathname === item.href}
+                    isActive={pathname === item.href || (item.href === "/dashboard/my-tasks" && pathname.startsWith("/dashboard/my-tasks/"))}
                     tooltip={item.title}
                   >
                     <Link href={item.href}>
