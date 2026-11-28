@@ -34,7 +34,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
-import { supabase, type Technician, type TechnicianJob, type Customer, type Contract, type ServiceHistory } from '@/lib/supabase'
+import { calculateNextServiceDate, supabase, type Technician, type TechnicianJob, type Customer, type Contract, type ServiceHistory } from '@/lib/supabase'
 import { useAuth } from '@/lib/auth-context'
 import {
   ArrowLeft, Phone, Wrench, Plus, CheckCircle2, Trash2,
@@ -1018,8 +1018,7 @@ export default function TechnicianDetailPage() {
           if (historyError) throw historyError
 
           if (contractData?.frequency_days != null) {
-            const nextServiceDate = new Date(today)
-            nextServiceDate.setDate(nextServiceDate.getDate() + contractData.frequency_days)
+            const nextServiceDate = calculateNextServiceDate(today, contractData.frequency_days)
             const { error: contractUpdateError } = await supabase
               .from('contracts')
               .update({

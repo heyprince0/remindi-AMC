@@ -42,7 +42,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
-import { supabase, type Contract, type Customer, getDaysUntilService } from "@/lib/supabase"
+import { supabase, type Contract, type Customer, getDaysUntilService, calculateNextServiceDate, formatServiceFrequency } from "@/lib/supabase"
 import { useAuth } from "@/lib/auth-context"
 import {
   Plus,
@@ -577,12 +577,12 @@ export default function ContractsPage() {
       const counts = getStatusCounts(filteredContracts)
       const rows = filteredContracts.map(c => {
         const days = getDaysUntilService(c.next_service_date)
-        const frequencyMonths = Math.round(c.frequency_days / 30)
+        const frequencyLabel = formatServiceFrequency(c.frequency_days)
         return {
           "Contract Name": c.contract_name || "",
           "Customer": c.customerName || "",
           "Customer Phone": c.customerPhone || "",
-          "Frequency (Months)": frequencyMonths,
+          "Service Frequency": frequencyLabel,
           "Price (Rs.)": c.contracts_price != null ? Number(c.contracts_price) : "",
           "Contract End": c.endDate || "",
           "Last Service": c.start_date || "",
@@ -744,9 +744,7 @@ export default function ContractsPage() {
       seenKeys.add(dupeKey)
 
       const frequencyDays = freqMonths * 30
-      const nextServiceDate = new Date(startDateObj)
-      nextServiceDate.setDate(nextServiceDate.getDate() + frequencyDays)
-      const nextServiceDateStr = nextServiceDate.toISOString().split("T")[0]
+      const nextServiceDateStr = calculateNextServiceDate(startDateStr, frequencyDays)
 
       const endDateObj = new Date(startDateObj)
       endDateObj.setFullYear(endDateObj.getFullYear() + durationYears)
@@ -1138,7 +1136,7 @@ export default function ContractsPage() {
                   <TableBody>
                     {filteredContracts.map((contract) => {
                       const days = getDaysUntilService(contract.next_service_date)
-                      const frequencyMonths = Math.round(contract.frequency_days / 30)
+                      const frequencyLabel = formatServiceFrequency(contract.frequency_days)
                       return (
                         <TableRow
                           key={contract.id}
@@ -1148,7 +1146,7 @@ export default function ContractsPage() {
                           {/* ❌ ICR No. cell removed */}
                           <TableCell className="font-medium">{contract.customerName}</TableCell>
                           <TableCell>{contract.contract_name}</TableCell>
-                          <TableCell>{frequencyMonths} months</TableCell>
+                          <TableCell>{frequencyLabel}</TableCell>
                           <TableCell>
                             {contract.contracts_price != null
                               ? `₹${contract.contracts_price.toLocaleString('en-IN')}`
@@ -1299,7 +1297,7 @@ export default function ContractsPage() {
 
               {filteredContracts.map((contract) => {
                 const days = getDaysUntilService(contract.next_service_date)
-                const frequencyMonths = Math.round(contract.frequency_days / 30)
+                const frequencyLabel = formatServiceFrequency(contract.frequency_days)
 
                 const statusBorderClass =
                   days < 0 ? "border-l-[3px] border-l-alert-overdue" :
@@ -1379,7 +1377,7 @@ export default function ContractsPage() {
                         </div>
                         <div>
                           <p className="text-[10px] uppercase tracking-wide text-muted-foreground mb-0.5">Frequency</p>
-                          <p className="text-sm font-medium">{frequencyMonths}mo</p>
+                          <p className="text-sm font-medium">{frequencyLabel}</p>
                         </div>
                         <div className="col-span-2">
                           <p className="text-[10px] uppercase tracking-wide text-muted-foreground mb-0.5">Contract End</p>
