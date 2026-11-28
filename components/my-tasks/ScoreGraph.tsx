@@ -1,0 +1,11 @@
+'use client'
+
+import { useState } from 'react'
+import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+export type ScorePoint = { date:string; score:number }
+export function ScoreGraph({points,onRangeChange}:{points:ScorePoint[];onRangeChange?:(range:string)=>void}) {
+ const [range,setRange]=useState('day'); const set=(v:string)=>{setRange(v);onRangeChange?.(v)}
+ const visible=range==='day'?points.slice(-14):range==='week'?points.slice(-56):points.slice(-120)
+ return <section className="rounded-2xl border bg-card p-5"><div className="mb-4 flex items-center justify-between"><div><h2 className="text-lg font-semibold">Score</h2><p className="text-sm text-muted-foreground">Each point is one scheduled period</p></div><Select value={range} onValueChange={set}><SelectTrigger className="w-28"><SelectValue/></SelectTrigger><SelectContent><SelectItem value="day">Day</SelectItem><SelectItem value="week">Week</SelectItem><SelectItem value="month">Month</SelectItem></SelectContent></Select></div><div className="h-56"><ResponsiveContainer width="100%" height="100%"><AreaChart data={visible} margin={{top:8,right:8,left:-22,bottom:0}}><defs><linearGradient id="taskScoreFill" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#4f46e5" stopOpacity={0.3}/><stop offset="95%" stopColor="#4f46e5" stopOpacity={0.02}/></linearGradient></defs><CartesianGrid strokeDasharray="3 3" vertical={false}/><XAxis dataKey="date" tick={{fontSize:11}} tickLine={false} axisLine={false} tickFormatter={v=>new Date(`${v}T12:00:00`).toLocaleDateString(undefined,{month:'short',day:'numeric'})}/><YAxis domain={[0,100]} ticks={[0,50,100]} tick={{fontSize:11}} tickLine={false} axisLine={false}/><Tooltip content={({active,payload,label})=>active&&payload?.length?<div className="rounded-lg border bg-background p-3 text-sm shadow-md"><p>{new Date(`${label}T12:00:00`).toLocaleDateString(undefined,{month:'short',day:'numeric'})} · {payload[0].value===100?'Done ✅':'Missed ❌'}</p></div>:null}/><Area type="monotone" dataKey="score" stroke="#4f46e5" strokeWidth={2} fill="url(#taskScoreFill)" dot={{r:3,fill:'#4f46e5'}} activeDot={{r:5}}/></AreaChart></ResponsiveContainer></div></section>
+}
