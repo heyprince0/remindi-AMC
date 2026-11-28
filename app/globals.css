@@ -153,3 +153,33 @@ body {
   @apply animate-pulse bg-red-100 text-red-600 hover:bg-red-200;
 }
   }
+
+@keyframes task-done-pop {
+  0% { transform: scale(0.9); }
+  55% { transform: scale(1.2); }
+  100% { transform: scale(1); }
+}
+
+@keyframes task-particle-burst {
+  0% { opacity: 1; transform: translate(-50%, -50%) scale(0.7); }
+  100% { opacity: 0; transform: translate(calc(-50% + var(--particle-x)), calc(-50% + var(--particle-y))) scale(0); }
+}
+
+.animate-task-done-pop { animation: task-done-pop 300ms ease-out; }
+.task-done-particle {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  z-index: 1;
+  width: 6px;
+  height: 6px;
+  border-radius: 9999px;
+  background: var(--particle-color);
+  pointer-events: none;
+  animation: task-particle-burst 500ms ease-out forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-task-done-pop,
+  .task-done-particle { animation-duration: 1ms; }
+}
