@@ -58,14 +58,33 @@ export const calculateNextServiceDate = (
   frequencyDays: number
 ): string => {
   const [year, month, day] = startDate.split('-').map(Number)
-  const date = new Date(year, month - 1, day) // local time, no UTC shift
-  date.setDate(date.getDate() + frequencyDays)
+  const date = new Date(year, month - 1, day)
+  if (frequencyDays >= 30 && frequencyDays % 30 === 0) {
+    const targetMonth = date.getMonth() + frequencyDays / 30
+    date.setDate(1)
+    date.setMonth(targetMonth)
+    date.setDate(Math.min(day, new Date(date.getFullYear(), date.getMonth() + 1, 0).getDate()))
+  } else {
+    date.setDate(date.getDate() + frequencyDays)
+  }
 
   const y = date.getFullYear()
   const m = String(date.getMonth() + 1).padStart(2, '0')
   const d = String(date.getDate()).padStart(2, '0')
-   return `${y}-${m}-${d}` // manual format, no toISOString()
+  return `${y}-${m}-${d}`
 }
+export const formatServiceFrequency = (frequencyDays: number): string => {
+  if (frequencyDays >= 30 && frequencyDays % 30 === 0) {
+    const months = frequencyDays / 30
+    return `Every ${months} month${months === 1 ? '' : 's'}`
+  }
+  if (frequencyDays >= 7 && frequencyDays % 7 === 0) {
+    const weeks = frequencyDays / 7
+    return `Every ${weeks} week${weeks === 1 ? '' : 's'}`
+  }
+  return `Every ${frequencyDays} day${frequencyDays === 1 ? '' : 's'}`
+}
+
 export type Customer = {
   id: string
   user_id: string

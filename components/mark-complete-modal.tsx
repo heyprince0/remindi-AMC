@@ -20,7 +20,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
-import { supabase, type Contract, type Technician } from "@/lib/supabase"
+import { calculateNextServiceDate, supabase, type Contract, type Technician } from "@/lib/supabase"
 import { toast } from "sonner"
 
 interface MarkCompleteModalProps {
@@ -124,10 +124,7 @@ export function MarkCompleteModal({
       if (historyError) throw historyError
 
       // ── 2. Compute next service date ───────────────────────────────────────
-      const serviceDateObj  = new Date(serviceDate)
-      const nextServiceDate = new Date(serviceDateObj)
-      nextServiceDate.setDate(nextServiceDate.getDate() + contract.frequency_days)
-      const nextServiceDateStr = nextServiceDate.toISOString().split("T")[0]
+      const nextServiceDateStr = calculateNextServiceDate(serviceDate, contract.frequency_days)
 
       // ── 3. Close all existing pending jobs for this contract ───────────────
       //       This removes the alert from the technician's My Alerts view.

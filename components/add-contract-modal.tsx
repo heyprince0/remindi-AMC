@@ -77,6 +77,7 @@ export function AddContractModal({
     contractName: '',
     customerId: '',
     frequencyMonths: '',
+    frequencyUnit: 'month' as 'day' | 'week' | 'month',
     startDate: '',
     durationYears: '',
     status: 'active',
@@ -113,9 +114,9 @@ export function AddContractModal({
 
   useEffect(() => {
     if (formData.startDate && formData.frequencyMonths) {
-      const months = parseInt(formData.frequencyMonths)
-      if (months > 0 && months <= 12) {
-        const days = months * 30
+      const interval = parseInt(formData.frequencyMonths)
+      if (interval > 0 && interval <= 365) {
+        const days = interval * (formData.frequencyUnit === 'week' ? 7 : formData.frequencyUnit === 'month' ? 30 : 1)
         const nextDate = calculateNextServiceDate(formData.startDate, days)
         setNextServiceDate(nextDate)
       } else {
@@ -124,7 +125,7 @@ export function AddContractModal({
     } else {
       setNextServiceDate('')
     }
-  }, [formData.startDate, formData.frequencyMonths])
+  }, [formData.startDate, formData.frequencyMonths, formData.frequencyUnit])
 
   useEffect(() => {
     if (formData.startDate && formData.durationYears) {
@@ -145,7 +146,9 @@ export function AddContractModal({
   useEffect(() => {
     if (editingContract && open) {
       const ec = editingContract as any
-      const months = editingContract.frequency_days ? Math.round(editingContract.frequency_days / 30) : ''
+      const frequencyDays = Number(editingContract.frequency_days || 0)
+      const frequencyUnit = frequencyDays > 0 && frequencyDays % 30 === 0 ? 'month' : frequencyDays > 0 && frequencyDays % 7 === 0 ? 'week' : 'day'
+      const interval = frequencyUnit === 'month' ? frequencyDays / 30 : frequencyUnit === 'week' ? frequencyDays / 7 : frequencyDays
       const mode = editingContract.contract_type || 'new'
       setContractMode(mode)
 
@@ -155,7 +158,8 @@ export function AddContractModal({
         setFormData({
           contractName: editingContract.contract_name,
           customerId: editingContract.customer_id,
-          frequencyMonths: months.toString(),
+          frequencyMonths: interval ? interval.toString() : '',
+          frequencyUnit,
           startDate: editingContract.start_date,
           durationYears: editingContract.duration_years?.toString() || '',
           status: editingContract.status,
@@ -171,7 +175,8 @@ export function AddContractModal({
         setFormData({
           contractName: editingContract.contract_name,
           customerId: editingContract.customer_id,
-          frequencyMonths: months.toString(),
+          frequencyMonths: interval ? interval.toString() : '',
+          frequencyUnit,
           startDate: editingContract.start_date,
           durationYears: editingContract.duration_years?.toString() || '',
           status: editingContract.status,
@@ -200,6 +205,7 @@ export function AddContractModal({
         contractName: '',
         customerId: '',
         frequencyMonths: '',
+        frequencyUnit: 'month',
         startDate: '',
         durationYears: '',
         status: 'active',
@@ -259,8 +265,8 @@ export function AddContractModal({
       newErrors.frequencyMonths = 'Frequency is required'
     } else {
       const months = parseInt(formData.frequencyMonths)
-      if (isNaN(months) || months < 1 || months > 12) {
-        newErrors.frequencyMonths = 'Frequency must be between 1 and 12 months'
+      if (isNaN(months) || months < 1 || months > 365) {
+        newErrors.frequencyMonths = 'Frequency must be between 1 and 365 intervals'
       }
     }
     if (!formData.startDate) newErrors.startDate = 'Start Date is required'
@@ -321,7 +327,7 @@ export function AddContractModal({
     setLoading(true)
     try {
       const months = parseInt(formData.frequencyMonths)
-      const frequencyDays = months * 30
+      const frequencyDays = months * (formData.frequencyUnit === 'week' ? 7 : formData.frequencyUnit === 'month' ? 30 : 1)
 
       const paymentFields = {
         payment_frequency_months: formData.paymentFrequencyMonths ? parseInt(formData.paymentFrequencyMonths) : null,
@@ -603,20 +609,30 @@ export function AddContractModal({
             {errors.customerId && <p className="text-xs text-red-500">{errors.customerId}</p>}
           </div>
 
-          {/* Frequency (months) */}
+          {/* Service frequency */}
           <div className="space-y-2">
-            <Label htmlFor="frequencyMonths">Service Frequency (months) <span className="text-red-500">*</span></Label>
-            <Input
-              id="frequencyMonths"
-              type="number"
-              min="1"
-              max="12"
-              step="1"
-              placeholder="1–12 months (e.g., 1, 3, 6, 12)"
-              value={formData.frequencyMonths}
-              onChange={(e) => setFormData({ ...formData, frequencyMonths: e.target.value })}
-              className={errors.frequencyMonths ? 'border-red-500' : ''}
-            />
+            <Label htmlFor="frequencyMonths">Service Frequency <span className="text-red-500">*</span></Label>
+            <div className="grid grid-cols-[1fr_1fr] gap-2">
+              <Input
+                id="frequencyMonths"
+                type="number"
+                min="1"
+                max="365"
+                step="1"
+                placeholder="Interval"
+                value={formData.frequencyMonths}
+                onChange={(e) => setFormData({ ...formData, frequencyMonths: e.target.value })}
+                className={errors.frequencyMonths ? 'border-red-500' : ''}
+              />
+              <Select value={formData.frequencyUnit} onValueChange={(value: 'day' | 'week' | 'month') => setFormData({ ...formData, frequencyUnit: value })}>
+                <SelectTrigger aria-label="Service frequency unit"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="day">Day(s)</SelectItem>
+                  <SelectItem value="week">Week(s)</SelectItem>
+                  <SelectItem value="month">Month(s)</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
             {errors.frequencyMonths && <p className="text-xs text-red-500">{errors.frequencyMonths}</p>}
           </div>
 

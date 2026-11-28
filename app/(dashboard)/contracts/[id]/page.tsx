@@ -26,7 +26,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table"
-import { supabase, type Contract, type Customer, type ServiceHistory, type Technician, type CompanyProfile, getDaysUntilService } from "@/lib/supabase"
+import { supabase, type Contract, type Customer, type ServiceHistory, type Technician, type CompanyProfile, getDaysUntilService, formatServiceFrequency } from "@/lib/supabase"
 import { useAuth } from "@/lib/auth-context"
 import { ArrowLeft, FileText, Phone, MapPin, Calendar, CalendarDays, CalendarRange, DollarSign, StickyNote, Wrench, ArrowUpRight, MessageSquare, PhoneCall, Clock, RefreshCw, UserPlus, AlertTriangle, CheckCircle2, Timer, Download, Share2, Loader2, Banknote, Plus, Trash2 } from "lucide-react"
 import { toast } from "sonner"
@@ -508,7 +508,7 @@ export default function ContractDetailPage() {
       } catch { /* skip stamp */ }
     }
 
-    const freqMonths = Math.max(1, Math.round((contract.frequency_days || 30) / 30))
+    const frequencyLabel = formatServiceFrequency(contract.frequency_days || 30)
     const sortedHistory = serviceHistory.slice().sort((a, b) =>
       String(b.service_date || "").localeCompare(String(a.service_date || ""))
     )
@@ -550,7 +550,7 @@ export default function ContractDetailPage() {
           ["Customer", safeStr(contract.customerName)],
           ["Phone", safeStr(customer?.phone)],
           ["Location", safeStr(contract.location)],
-          ["Frequency", `Every ${freqMonths} month${freqMonths !== 1 ? "s" : ""}`],
+          ["Frequency", frequencyLabel],
           ["Price", contract.contracts_price != null ? `Rs. ${Number(contract.contracts_price).toLocaleString("en-IN")}` : "—"],
           ["Status", contract.status],
         ],
@@ -762,7 +762,7 @@ export default function ContractDetailPage() {
     )
   }
 
-  const frequencyMonths = Math.round(contract.frequency_days / 30)
+  const frequencyLabel = formatServiceFrequency(contract.frequency_days)
   const days = contract.daysUntilService
   const isOverdue = days < 0
   const isDueToday = days === 0
@@ -1031,7 +1031,7 @@ export default function ContractDetailPage() {
                   </div>
                   <div>
                     <p className="text-[10px] text-muted-foreground uppercase tracking-wide">Frequency</p>
-                    <p className="font-medium text-foreground text-sm">Every {frequencyMonths}mo</p>
+                    <p className="font-medium text-foreground text-sm">{frequencyLabel}</p>
                   </div>
                 </div>
                 <div className="flex items-start gap-2.5">

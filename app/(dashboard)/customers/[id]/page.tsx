@@ -15,7 +15,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table"
-import { supabase, type Customer, type Contract, type ServiceHistory, type Technician, type CompanyProfile, getDaysUntilService } from "@/lib/supabase"
+import { supabase, type Customer, type Contract, type ServiceHistory, type Technician, type CompanyProfile, getDaysUntilService, formatServiceFrequency } from "@/lib/supabase"
 import { useAuth } from "@/lib/auth-context"
 import { ArrowLeft, Phone, MapPin, Mail, FileText, Wrench, Calendar, CalendarDays, CalendarRange, PhoneCall, StickyNote, ArrowUpRight, CheckCircle2, Clock, AlertTriangle, Timer, RefreshCw, Download, Share2, Loader2, Banknote, Tag, Cpu, Pencil, Plus, UserCheck, HardHat } from "lucide-react"
 import { toast } from "sonner"
@@ -423,7 +423,7 @@ export default function CustomerDetailPage() {
           head: [["CONTRACT", "FREQUENCY", "PRICE", "LAST SERVICE", "NEXT SERVICE", "STATUS"]],
           body: contracts.map(c => [
             safeStr(c.contract_name),
-            `Every ${Math.max(1, Math.round((c.frequency_days || 30) / 30))} mo`,
+            formatServiceFrequency(c.frequency_days || 30),
             c.contracts_price != null ? `Rs. ${Number(c.contracts_price).toLocaleString("en-IN")}` : "—",
             formatDate(c.start_date),
             formatDate(c.next_service_date),
@@ -1077,7 +1077,7 @@ export default function CustomerDetailPage() {
                   </TableHeader>
                   <TableBody>
                     {contracts.map((contract, i) => {
-                      const frequencyMonths = Math.round(contract.frequency_days / 30)
+                      const frequencyLabel = formatServiceFrequency(contract.frequency_days)
                       const d = contract.daysUntilService
                       return (
                         <TableRow
@@ -1091,7 +1091,7 @@ export default function CustomerDetailPage() {
                               {contract.contract_name}
                             </div>
                           </TableCell>
-                          <TableCell>{frequencyMonths}mo</TableCell>
+                          <TableCell>{frequencyLabel}</TableCell>
                           <TableCell>
                             {contract.contracts_price != null
                               ? `₹${contract.contracts_price.toLocaleString('en-IN')}`
@@ -1126,7 +1126,7 @@ export default function CustomerDetailPage() {
             </div>
           ) : (
             contracts.map((contract) => {
-              const frequencyMonths = Math.round(contract.frequency_days / 30)
+              const frequencyLabel = formatServiceFrequency(contract.frequency_days)
               const d = contract.daysUntilService
               const isOverdue = d < 0
               const isDueToday = d === 0
@@ -1159,7 +1159,7 @@ export default function CustomerDetailPage() {
                             {contract.contract_name}
                           </p>
                           <p className="text-xs text-muted-foreground mt-0.5">
-                            {frequencyMonths}mo · {contract.contracts_price != null ? `₹${contract.contracts_price.toLocaleString('en-IN')}` : '—'}
+                            {frequencyLabel} · {contract.contracts_price != null ? `₹${contract.contracts_price.toLocaleString('en-IN')}` : '—'}
                           </p>
                         </div>
                       </div>
