@@ -48,7 +48,7 @@ const memberNavItems = [
   { title: "Invoices", icon: Receipt, href: "/invoices" },
   { title: "Delivery Challans", icon: FileText, href: "/delivery-challans" },
   { title: "Work Reports", icon: ClipboardList, href: "/daily-work-reports" },
-  { title: "My Tasks", icon: ListTodo, href: "/dashboard/my-tasks" },
+  { title: "My Tasks", icon: ListTodo, href: "/my-tasks" },
   { title: "Technicians", icon: Wrench, href: "/technicians" },
   // Attendance removed from sidebar — owners/managers reach it from the Technicians page.
   { title: "Inventory", icon: Package, href: "/stocks" },
@@ -236,7 +236,7 @@ export function AppSidebar() {
                 <SidebarMenuItem key={item.title}>
                   <SidebarMenuButton
                     asChild
-                    isActive={pathname === item.href || (item.href === "/dashboard/my-tasks" && pathname.startsWith("/dashboard/my-tasks/"))}
+                    isActive={pathname === item.href || (item.href === "/my-tasks" && pathname.startsWith("/my-tasks/"))}
                     tooltip={item.title}
                   >
                     <Link href={item.href}>
