@@ -17,7 +17,6 @@ export function TaskCard({ task, done, onComplete, onEdit, onDelete }: { task: T
       <div className="flex flex-wrap items-center gap-2"><h3 className={`truncate font-semibold ${done ? 'text-emerald-800' : ''}`}>{task.title}</h3><Badge variant="secondary" className="capitalize">{task.frequency.replace('_', ' ')}</Badge><span className={`size-2 rounded-full ${priority}`} title={`${task.priority} priority`} /></div>
       <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
         {task.current_streak > 0 && <span className="inline-flex items-center gap-1"><Flame className="size-3.5 text-orange-500" />{task.current_streak} period streak</span>}
-        <span className="rounded-full bg-amber-100 px-2 py-0.5 font-semibold text-amber-800">+{task.xp_per_completion} XP</span>
         {task.frequency === 'weekly' && task.week_day !== null && <span>{['Sun','Mon','Tue','Wed','Thu','Fri','Sat'][task.week_day]}</span>}
         {task.frequency === 'monthly' && task.month_day && <span>Day {task.month_day}</span>}
       </div>
