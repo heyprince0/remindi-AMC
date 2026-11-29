@@ -659,10 +659,9 @@ export default function ViewInvoicePage() {
         }
 
         // ── Signature / closing ───────────────────────────────────────────
-        // Anchor this block to the page, not the flowing content above it.
-        // This keeps the stamp/signature on the current A4 page when the invoice is short.
+        // Keep the signature close to the terms on page two; otherwise anchor it to the page bottom.
         const sigBlockH = shouldIncludeStamp && stampBase64 ? 60 : 30
-        y = pageH - margin - sigBlockH + 10
+        y = moveTermsToSecondPage ? y + 10 : pageH - margin - sigBlockH + 10
         doc.setFont('helvetica', 'normal')
         doc.setFontSize(9)
         doc.setTextColor(0, 0, 0)
