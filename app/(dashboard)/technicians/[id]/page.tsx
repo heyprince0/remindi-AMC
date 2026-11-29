@@ -37,7 +37,7 @@ import {
 import { calculateNextServiceDate, supabase, type Technician, type TechnicianJob, type Customer, type Contract, type ServiceHistory } from '@/lib/supabase'
 import { useAuth } from '@/lib/auth-context'
 import {
-  ArrowLeft, Phone, Wrench, Plus, CheckCircle2, Trash2,
+  ArrowLeft, Phone, Wrench, Plus, CheckCircle2, Trash2, Pen,
   CalendarIcon, X, ScanBarcode, Camera, Loader2,
   Wallet, Receipt, IndianRupee, TrendingDown, TrendingUp,
   ImageIcon, MapPin, StickyNote, QrCode, CalendarDays, HandCoins,
@@ -49,6 +49,7 @@ import { Input } from '@/components/ui/input'
 import ScanBarcodeDialog from '../../stocks/components/ScanBarcodeDialog'
 import { TechnicianAttendanceScanner } from '@/components/technician-attendance-scanner'
 import { TechnicianAttendanceCalendar } from '@/components/technician-attendance-calendar'
+import SignaturePad, { type SignaturePadRef } from '@/components/SignaturePad'
 
 // ─── Phone masking utility ───────────────────────────────────────────────────
 function maskPhone(phone: string, visibleDigits = 4): string {
@@ -77,6 +78,7 @@ interface JobWithCustomer extends TechnicianJob {
 interface UsedItem {
   name: string
   qty: number
+  price?: number
 }
 
 interface HistoryDisplayItem {
@@ -89,6 +91,7 @@ interface HistoryDisplayItem {
   photoUrl: string | null
   contractId: string | null
   items: UsedItem[]
+  customerSignatureUrl?: string | null
 }
 
 interface TechnicianFund {
@@ -160,6 +163,8 @@ export default function TechnicianDetailPage() {
   const [selectedPhoto, setSelectedPhoto] = useState<File | null>(null)
   const [photoPreviewUrl, setPhotoPreviewUrl] = useState<string | null>(null)
   const [isCompleting, setIsCompleting] = useState(false)
+  const customerSigRef = useRef<SignaturePadRef | null>(null)
+  const [customerSigDataUrl, setCustomerSigDataUrl] = useState<string | null>(null)
   const [photoModalUrl, setPhotoModalUrl] = useState<string | null>(null)
   const photoInputRef = useRef<HTMLInputElement>(null)
   const [scanDialogOpen, setScanDialogOpen] = useState(false)
@@ -168,6 +173,7 @@ export default function TechnicianDetailPage() {
   const [usedItems, setUsedItems] = useState<UsedItem[]>([])
   const [itemInputName, setItemInputName] = useState('')
   const [itemInputQty, setItemInputQty] = useState('1')
+  const [itemInputPrice, setItemInputPrice] = useState('')
   // org-wide suggestions: distinct item names from past completed jobs
   const [allItemNames, setAllItemNames] = useState<string[]>([])
   const [showSuggestions, setShowSuggestions] = useState(false)
@@ -203,6 +209,17 @@ export default function TechnicianDetailPage() {
     }
     return [...prefix, ...substring].slice(0, 8)
   }, [itemInputName, allItemNames, usedItems])
+
+  // Items total (sum of price × qty for priced items)
+  const itemsTotal = useMemo(
+    () => usedItems.reduce((sum, i) => sum + (i.price || 0) * i.qty, 0),
+    [usedItems]
+  )
+
+  // History detail dialog
+  const [historyDetailOpen, setHistoryDetailOpen] = useState(false)
+  const [selectedHistoryItem, setSelectedHistoryItem] = useState<HistoryDisplayItem | null>(null)
+
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false)
   const [jobToDelete, setJobToDelete] = useState<JobWithCustomer | null>(null)
   const [deleting, setDeleting] = useState(false)
@@ -436,7 +453,10 @@ export default function TechnicianDetailPage() {
           notes: job.notes,
           photoUrl: job.photo_url,
           contractId: job.contract_id,
-          items: Array.isArray((job as any).items_used) ? (job as any).items_used : [],
+          items: Array.isArray((job as any).items_used)
+            ? (job as any).items_used.map((i: any) => ({ name: i.name, qty: i.qty, price: i.price }))
+            : [],
+          customerSignatureUrl: (job as any).customer_signature_url || null,
         }
       })
 
@@ -479,7 +499,10 @@ export default function TechnicianDetailPage() {
           notes: record.notes,
           photoUrl: record.photo_url,
           contractId: record.contract_id,
-          items: [],
+          items: Array.isArray((record as any).items_used)
+            ? (record as any).items_used.map((i: any) => ({ name: i.name, qty: i.qty, price: i.price }))
+            : [],
+          customerSignatureUrl: (record as any).customer_signature_url || null,
         }
       })
 
@@ -917,17 +940,19 @@ export default function TechnicianDetailPage() {
     if (!name) { toast.error('Enter an item name'); return }
     const qty = parseFloat(itemInputQty)
     if (isNaN(qty) || qty <= 0) { toast.error('Enter a valid quantity'); return }
+    const price = itemInputPrice.trim() ? parseFloat(itemInputPrice) : undefined
     // If same name already added, increment qty instead of duplicating
     const existingIdx = usedItems.findIndex((i) => i.name.toLowerCase() === name.toLowerCase())
     if (existingIdx !== -1) {
       setUsedItems((prev) =>
-        prev.map((item, idx) => idx === existingIdx ? { ...item, qty: item.qty + qty } : item)
+        prev.map((item, idx) => idx === existingIdx ? { ...item, qty: item.qty + qty, price: price ?? item.price } : item)
       )
     } else {
-      setUsedItems((prev) => [...prev, { name, qty }])
+      setUsedItems((prev) => [...prev, { name, qty, price }])
     }
     setItemInputName('')
     setItemInputQty('1')
+    setItemInputPrice('')
     setShowSuggestions(false)
     itemNameInputRef.current?.focus()
   }
@@ -950,7 +975,9 @@ export default function TechnicianDetailPage() {
     setUsedItems([])
     setItemInputName('')
     setItemInputQty('1')
+    setItemInputPrice('')
     setShowSuggestions(false)
+    setCustomerSigDataUrl(null)
     // always fetch fresh suggestions when dialog opens
     loadItemSuggestions()
     setCompleteDialogOpen(true)
@@ -979,7 +1006,24 @@ export default function TechnicianDetailPage() {
       }
 
       // Save items_used as JSONB on the job row
-      const itemsPayload = usedItems.map((i) => ({ name: i.name, qty: i.qty }))
+      const itemsPayload = usedItems.map((i) => ({ name: i.name, qty: i.qty, price: i.price }))
+
+      // Upload customer signature if provided
+      let customerSignatureUrl: string | null = null
+      if (customerSigDataUrl) {
+        try {
+          const sigBlob = await (await fetch(customerSigDataUrl)).blob()
+          const sigPath = `${currentOrgId}/${jobToComplete.id}-sig-${Date.now()}.png`
+          const { error: sigUploadError } = await supabase.storage
+            .from('job-photos')
+            .upload(sigPath, sigBlob, { contentType: 'image/png', upsert: false })
+          if (!sigUploadError) {
+            customerSignatureUrl = supabase.storage.from('job-photos').getPublicUrl(sigPath).data.publicUrl
+          }
+        } catch (sigErr) {
+          console.error('Error uploading customer signature:', sigErr)
+        }
+      }
 
       const { error } = await supabase
         .from('technician_jobs')
@@ -989,7 +1033,8 @@ export default function TechnicianDetailPage() {
           notes: completionNotes,
           photo_url: photoUrl,
           items_used: itemsPayload,
-        })
+          customer_signature_url: customerSignatureUrl,
+        } as any)
         .eq('id', jobToComplete.id)
         .eq('org_id', currentOrgId)
 
@@ -1014,7 +1059,9 @@ export default function TechnicianDetailPage() {
             notes: completionNotes || null,
             photo_url: photoUrl,
             org_id: currentOrgId,
-          })
+            items_used: itemsPayload.length > 0 ? itemsPayload : null,
+            customer_signature_url: customerSignatureUrl,
+          } as any)
           if (historyError) throw historyError
 
           if (contractData?.frequency_days != null) {
@@ -1050,6 +1097,7 @@ export default function TechnicianDetailPage() {
       setFeedbackNotes('')
       clearSelectedPhoto()
       setUsedItems([])
+      setCustomerSigDataUrl(null)
       loadTechnicianDetails()
       loadItemSuggestions()
     } catch (error) {
@@ -2019,6 +2067,7 @@ export default function TechnicianDetailPage() {
           )}
         </div>
 
+        {role !== 'technician' && (
         <Card className="hidden md:block">
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
@@ -2070,7 +2119,11 @@ export default function TechnicianDetailPage() {
                     </TableHeader>
                     <TableBody>
                       {visibleHistory.map((job) => (
-                        <TableRow key={job.id}>
+                        <TableRow
+                          key={job.id}
+                          className="cursor-pointer hover:bg-muted/50 transition-colors"
+                          onClick={() => { setSelectedHistoryItem(job); setHistoryDetailOpen(true) }}
+                        >
                           <TableCell>{job.completedDate || '—'}</TableCell>
                           <TableCell className="font-medium">{job.title}</TableCell>
                           <TableCell>{job.customerName || '—'}</TableCell>
@@ -2118,7 +2171,9 @@ export default function TechnicianDetailPage() {
             )}
           </CardContent>
         </Card>
+        )}
 
+        {role !== 'technician' && (
         <div className="flex flex-col gap-3 md:hidden">
           <div>
             <h2 className="text-base font-semibold flex items-center gap-1.5">
@@ -2157,7 +2212,7 @@ export default function TechnicianDetailPage() {
             <>
               <div className="rounded-lg border bg-card divide-y divide-border overflow-hidden">
                 {visibleHistory.map((job) => (
-                  <div key={job.id} className="flex items-start gap-3 px-4 py-3">
+                  <div key={job.id} className="flex items-start gap-3 px-4 py-3 cursor-pointer hover:bg-muted/30 active:bg-muted/50 transition-colors" onClick={() => { setSelectedHistoryItem(job); setHistoryDetailOpen(true) }}>
                     <div className="flex size-6 shrink-0 items-center justify-center rounded-full bg-muted mt-0.5">
                       <CheckCircle2 className="size-3 text-muted-foreground" />
                     </div>
@@ -2206,6 +2261,7 @@ export default function TechnicianDetailPage() {
             </>
           )}
         </div>
+        )}
 
         {/* ─── FAB for Attendance Scanning ─────────────────────────────── */}
         {role === 'technician' && isOwnProfile && (
@@ -2550,95 +2606,124 @@ export default function TechnicianDetailPage() {
           </DialogContent>
         </Dialog>
 
-        {/* Complete Job dialog */}
-        <Dialog open={completeDialogOpen} onOpenChange={setCompleteDialogOpen}>
-          <DialogContent className="sm:max-w-lg max-h-[90vh] overflow-y-auto">
-            <DialogHeader>
-              <DialogTitle>Complete Job</DialogTitle>
-            </DialogHeader>
-            <div className="space-y-5">
+        {/* Complete Job dialog – redesigned with price, signature, mobile-friendly */}
+        <Dialog open={completeDialogOpen} onOpenChange={(open) => {
+          if (!open) {
+            setCompleteDialogOpen(false)
+            setJobToComplete(null)
+            setFeedbackNotes('')
+            clearSelectedPhoto()
+            setUsedItems([])
+            setItemInputName('')
+            setItemInputQty('1')
+            setItemInputPrice('')
+            setCustomerSigDataUrl(null)
+          }
+        }}>
+          <DialogContent className="sm:max-w-lg max-h-[92vh] overflow-y-auto p-0">
+            {/* Sticky header */}
+            <div className="sticky top-0 z-10 bg-background border-b border-border px-6 py-4">
+              <DialogHeader>
+                <DialogTitle className="flex items-center gap-2 text-base">
+                  <CheckCircle2 className="size-5 text-green-600 shrink-0" />
+                  Complete Job
+                </DialogTitle>
+                {jobToComplete && (
+                  <p className="text-sm text-muted-foreground truncate mt-0.5">{jobToComplete.title}</p>
+                )}
+              </DialogHeader>
+            </div>
 
-              {/* Feedback notes */}
+            <div className="px-6 py-5 space-y-6">
+
+              {/* ── Completion Notes ── */}
               <div className="space-y-2">
-                <Label>Feedback / Notes</Label>
+                <Label className="text-sm font-medium">Completion Notes</Label>
                 <Textarea
-                  placeholder="Add feedback about this completed work..."
+                  placeholder="Describe what was done, issues found, parts replaced..."
                   value={feedbackNotes}
                   onChange={(e) => setFeedbackNotes(e.target.value)}
-                  className="min-h-20 resize-none"
-                  rows={3}
+                  className="min-h-[80px] resize-none text-sm"
                 />
               </div>
 
-              {/* ── Items Used section ────────────────────────────────── */}
+              {/* ── Items / Parts Used ── */}
               <div className="space-y-3">
                 <div className="flex items-center gap-2">
                   <PackageOpen className="size-4 text-muted-foreground" />
-                  <Label>Items Used</Label>
+                  <Label className="text-sm font-medium">Items / Parts Used</Label>
                   {usedItems.length > 0 && (
-                    <Badge variant="secondary" className="text-xs">{usedItems.length}</Badge>
+                    <span className="ml-auto text-xs font-medium text-muted-foreground bg-muted rounded-full px-2 py-0.5">
+                      {usedItems.length}
+                    </span>
                   )}
                 </div>
 
                 {/* Added items list */}
                 {usedItems.length > 0 && (
-                  <div className="rounded-lg border border-border divide-y divide-border overflow-hidden">
+                  <div className="rounded-xl border border-border divide-y divide-border overflow-hidden">
                     {usedItems.map((item, idx) => (
-                      <div key={idx} className="flex items-center gap-3 px-3 py-2 bg-muted/30">
+                      <div key={idx} className="flex items-center gap-2.5 px-3 py-2.5 bg-muted/20">
                         <PackageOpen className="size-3.5 text-muted-foreground shrink-0" />
                         <span className="flex-1 text-sm font-medium truncate">{item.name}</span>
-                        <span className="text-xs text-muted-foreground shrink-0">
-                          Qty: <span className="font-semibold text-foreground">{item.qty}</span>
-                        </span>
+                        <span className="text-xs text-muted-foreground shrink-0 tabular-nums">×{item.qty}</span>
+                        {item.price !== undefined && item.price > 0 ? (
+                          <span className="text-xs font-semibold text-foreground shrink-0 tabular-nums min-w-[52px] text-right">
+                            ₹{(item.price * item.qty).toLocaleString('en-IN')}
+                          </span>
+                        ) : (
+                          <span className="min-w-[52px]" />
+                        )}
                         <button
                           type="button"
                           onClick={() => handleRemoveUsedItem(idx)}
-                          className="shrink-0 text-muted-foreground hover:text-red-600 transition-colors"
+                          className="shrink-0 rounded-md p-0.5 text-muted-foreground hover:text-red-600 hover:bg-red-50 transition-colors"
                           aria-label={`Remove ${item.name}`}
                         >
                           <X className="size-3.5" />
                         </button>
                       </div>
                     ))}
+                    {/* Total row */}
+                    {itemsTotal > 0 && (
+                      <div className="flex items-center justify-between px-3 py-2.5 bg-muted/50">
+                        <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">Total</span>
+                        <span className="text-sm font-bold text-foreground tabular-nums">
+                          ₹{itemsTotal.toLocaleString('en-IN')}
+                        </span>
+                      </div>
+                    )}
                   </div>
                 )}
 
-                {/* Input row */}
-                <div className="flex gap-2">
-                  {/* Name input with autocomplete */}
-                  <div className="relative flex-1">
+                {/* Add item inputs – stacked for mobile */}
+                <div className="flex flex-col gap-2">
+                  {/* Row 1: item name with autocomplete */}
+                  <div className="relative">
                     <Input
                       ref={itemNameInputRef}
-                      placeholder="Item name (e.g. Filter, Oil seal)"
+                      placeholder="Item name (e.g. Filter, Oil seal, Capacitor)"
                       value={itemInputName}
-                      onChange={(e) => {
-                        setItemInputName(e.target.value)
-                        setShowSuggestions(true)
-                      }}
+                      onChange={(e) => { setItemInputName(e.target.value); setShowSuggestions(true) }}
                       onFocus={() => setShowSuggestions(true)}
                       onKeyDown={(e) => {
                         if (e.key === 'Enter') { e.preventDefault(); handleAddUsedItem() }
                         if (e.key === 'Escape') setShowSuggestions(false)
                       }}
-                      className="h-9 text-sm"
+                      className="text-sm"
                       autoComplete="off"
                     />
-                    {/* Suggestions dropdown */}
                     {showSuggestions && filteredSuggestions.length > 0 && (
                       <div
                         ref={suggestionsRef}
-                        className="absolute z-50 top-full mt-1 left-0 right-0 rounded-md border border-border bg-popover shadow-md overflow-hidden"
+                        className="absolute z-50 top-full mt-1 left-0 right-0 rounded-lg border border-border bg-popover shadow-lg overflow-hidden"
                       >
                         {filteredSuggestions.map((name) => (
                           <button
                             key={name}
                             type="button"
-                            className="w-full flex items-center gap-2 px-3 py-2 text-sm text-left hover:bg-accent hover:text-accent-foreground transition-colors"
-                            onMouseDown={(e) => {
-                              // mousedown fires before blur so we can capture the click
-                              e.preventDefault()
-                              handleSelectSuggestion(name)
-                            }}
+                            className="w-full flex items-center gap-2 px-3 py-2.5 text-sm text-left hover:bg-accent hover:text-accent-foreground transition-colors"
+                            onMouseDown={(e) => { e.preventDefault(); handleSelectSuggestion(name) }}
                           >
                             <PackageOpen className="size-3 text-muted-foreground shrink-0" />
                             {name}
@@ -2648,55 +2733,83 @@ export default function TechnicianDetailPage() {
                     )}
                   </div>
 
-                  {/* Qty input */}
-                  <Input
-                    id="item-qty-input"
-                    type="number"
-                    min="0.01"
-                    step="1"
-                    placeholder="Qty"
-                    value={itemInputQty}
-                    onChange={(e) => setItemInputQty(e.target.value)}
-                    onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); handleAddUsedItem() } }}
-                    className="h-9 w-20 text-sm text-center"
-                  />
-
-                  {/* Add button */}
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    className="h-9 gap-1 shrink-0"
-                    onClick={handleAddUsedItem}
-                  >
-                    <Plus className="size-3.5" />
-                    Add
-                  </Button>
+                  {/* Row 2: qty + price + add */}
+                  <div className="flex gap-2">
+                    <Input
+                      id="item-qty-input"
+                      type="number"
+                      min="0.01"
+                      step="1"
+                      placeholder="Qty"
+                      value={itemInputQty}
+                      onChange={(e) => setItemInputQty(e.target.value)}
+                      onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); handleAddUsedItem() } }}
+                      className="w-[72px] text-sm text-center shrink-0"
+                    />
+                    <div className="relative flex-1 min-w-0">
+                      <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm text-muted-foreground select-none">₹</span>
+                      <Input
+                        id="item-price-input"
+                        type="number"
+                        min="0"
+                        step="1"
+                        placeholder="Unit price"
+                        value={itemInputPrice}
+                        onChange={(e) => setItemInputPrice(e.target.value)}
+                        onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); handleAddUsedItem() } }}
+                        className="pl-7 text-sm"
+                      />
+                    </div>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      className="gap-1 shrink-0 h-9"
+                      onClick={handleAddUsedItem}
+                    >
+                      <Plus className="size-3.5" />
+                      Add
+                    </Button>
+                  </div>
                 </div>
-                <p className="text-xs text-muted-foreground">
-                  Type an item name — previously used items will appear as suggestions.
-                </p>
+
                 {allItemNames.length === 0 && usedItems.length === 0 && (
                   <p className="text-xs text-muted-foreground/70">
-                    No past items yet — items you add here will appear as suggestions next time.
+                    Items you add will appear as suggestions next time.
                   </p>
                 )}
               </div>
 
-              {/* Photo */}
+              {/* ── Customer Signature ── */}
+              <div className="space-y-3">
+                <div className="flex items-center gap-2">
+                  <Pen className="size-4 text-muted-foreground" />
+                  <Label className="text-sm font-medium">Customer Signature</Label>
+                  <span className="text-xs text-muted-foreground">(optional)</span>
+                </div>
+                <SignaturePad
+                  ref={customerSigRef}
+                  label="Customer"
+                  onChange={setCustomerSigDataUrl}
+                />
+              </div>
+
+              {/* ── Work Photo ── */}
               <div className="space-y-2">
-                <Label>Work Photo (optional)</Label>
+                <Label className="text-sm font-medium">Work Photo <span className="text-muted-foreground font-normal">(optional)</span></Label>
                 <input ref={photoInputRef} type="file" accept="image/*" capture="environment" onChange={handlePhotoChange} className="sr-only" />
                 {photoPreviewUrl ? (
-                  <div className="relative overflow-hidden rounded-lg border border-border">
-                    <img src={photoPreviewUrl} alt="Selected completed work" className="max-h-48 w-full object-cover" />
-                    <Button type="button" variant="secondary" size="sm" onClick={clearSelectedPhoto} className="absolute right-2 top-2">Remove</Button>
+                  <div className="relative overflow-hidden rounded-xl border border-border">
+                    <img src={photoPreviewUrl} alt="Selected completed work" className="max-h-40 w-full object-cover" />
+                    <Button type="button" variant="secondary" size="sm" onClick={clearSelectedPhoto} className="absolute right-2 top-2 h-7 text-xs">
+                      Remove
+                    </Button>
                   </div>
                 ) : (
                   <button
                     type="button"
                     onClick={() => photoInputRef.current?.click()}
-                    className="flex w-full flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-input px-4 py-6 text-center text-muted-foreground transition-colors hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    className="flex w-full flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-input px-4 py-5 text-center text-muted-foreground transition-colors hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   >
                     <Camera className="size-6" />
                     <span className="text-sm">Tap to add a photo of the completed work</span>
@@ -2704,19 +2817,152 @@ export default function TechnicianDetailPage() {
                 )}
               </div>
 
-              <div className="flex gap-2 justify-end pt-1">
-                <Button type="button" variant="outline" onClick={() => {
+            </div>
+
+            {/* Sticky footer */}
+            <div className="sticky bottom-0 bg-background border-t border-border px-6 py-4 flex gap-2 justify-end">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => {
                   setCompleteDialogOpen(false)
                   setJobToComplete(null)
                   setFeedbackNotes('')
                   clearSelectedPhoto()
                   setUsedItems([])
-                }}>Cancel</Button>
-                <Button type="button" onClick={handleConfirmComplete} className="gap-2" disabled={isCompleting}>
-                  {isCompleting ? <Loader2 className="size-4 animate-spin" /> : <CheckCircle2 className="size-4" />}
-                  {isCompleting ? 'Saving...' : 'Mark Complete'}
-                </Button>
+                  setItemInputName('')
+                  setItemInputQty('1')
+                  setItemInputPrice('')
+                  setCustomerSigDataUrl(null)
+                }}
+              >
+                Cancel
+              </Button>
+              <Button type="button" onClick={handleConfirmComplete} className="gap-2" disabled={isCompleting}>
+                {isCompleting ? <Loader2 className="size-4 animate-spin" /> : <CheckCircle2 className="size-4" />}
+                {isCompleting ? 'Saving...' : 'Mark Complete'}
+              </Button>
+            </div>
+          </DialogContent>
+        </Dialog>
+
+        {/* ─── History Detail dialog ─────────────────────────────────────── */}
+        <Dialog open={historyDetailOpen} onOpenChange={setHistoryDetailOpen}>
+          <DialogContent className="sm:max-w-lg max-h-[90vh] overflow-y-auto p-0">
+            {/* Header */}
+            <div className="sticky top-0 z-10 bg-background border-b border-border px-6 py-4">
+              <DialogHeader>
+                <DialogTitle className="flex items-center gap-2 text-base pr-6">
+                  <CheckCircle2 className="size-5 text-green-600 shrink-0" />
+                  <span className="truncate">{selectedHistoryItem?.title}</span>
+                </DialogTitle>
+              </DialogHeader>
+            </div>
+
+            {selectedHistoryItem && (
+              <div className="px-6 py-5 space-y-5">
+
+                {/* Meta: date, customer, source */}
+                <div className="flex flex-wrap items-center gap-2 pb-4 border-b border-border">
+                  <Badge variant="outline" className="text-xs font-normal">
+                    {getSourceBadgeLabel(selectedHistoryItem.source)}
+                  </Badge>
+                  <span className="text-sm text-muted-foreground">
+                    {selectedHistoryItem.completedDate
+                      ? new Date(selectedHistoryItem.completedDate + 'T00:00:00').toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric' })
+                      : 'Date unknown'}
+                  </span>
+                  {selectedHistoryItem.customerName && (
+                    <>
+                      <span className="text-muted-foreground/40">·</span>
+                      <span className="text-sm font-medium text-foreground">{selectedHistoryItem.customerName}</span>
+                    </>
+                  )}
+                </div>
+
+                {/* Notes */}
+                {selectedHistoryItem.notes && (
+                  <div className="rounded-xl bg-muted/40 px-4 py-3">
+                    <p className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wide mb-1.5">Notes</p>
+                    <p className="text-sm whitespace-pre-wrap leading-relaxed">{selectedHistoryItem.notes}</p>
+                  </div>
+                )}
+
+                {/* Items used */}
+                {selectedHistoryItem.items.length > 0 && (
+                  <div>
+                    <p className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wide mb-2">Items / Parts Used</p>
+                    <div className="rounded-xl border divide-y overflow-hidden">
+                      {selectedHistoryItem.items.map((item, i) => (
+                        <div key={i} className="flex items-center gap-3 px-3 py-2.5">
+                          <PackageOpen className="size-3.5 text-muted-foreground shrink-0" />
+                          <span className="flex-1 text-sm font-medium">{item.name}</span>
+                          <span className="text-xs text-muted-foreground tabular-nums">×{item.qty}</span>
+                          {item.price !== undefined && item.price > 0 && (
+                            <span className="text-xs font-semibold text-foreground tabular-nums">
+                              ₹{(item.price * item.qty).toLocaleString('en-IN')}
+                            </span>
+                          )}
+                        </div>
+                      ))}
+                      {selectedHistoryItem.items.some(i => (i.price || 0) > 0) && (
+                        <div className="flex items-center justify-between px-3 py-2.5 bg-muted/50">
+                          <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">Total</span>
+                          <span className="text-sm font-bold text-foreground tabular-nums">
+                            ₹{selectedHistoryItem.items.reduce((s, i) => s + (i.price || 0) * i.qty, 0).toLocaleString('en-IN')}
+                          </span>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                )}
+
+                {/* Work photo */}
+                {selectedHistoryItem.photoUrl && (
+                  <div>
+                    <p className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wide mb-2">Work Photo</p>
+                    <button
+                      type="button"
+                      onClick={() => setPhotoModalUrl(selectedHistoryItem!.photoUrl)}
+                      className="block w-full overflow-hidden rounded-xl border hover:opacity-90 transition-opacity focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      aria-label="View full photo"
+                    >
+                      <img src={selectedHistoryItem.photoUrl} alt="Completed work" className="max-h-48 w-full object-cover" />
+                      <p className="text-center text-xs text-muted-foreground py-1.5 bg-muted/40">Tap to view full size</p>
+                    </button>
+                  </div>
+                )}
+
+                {/* Customer signature */}
+                {selectedHistoryItem.customerSignatureUrl && (
+                  <div>
+                    <p className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wide mb-2">Customer Signature</p>
+                    <div className="rounded-xl border bg-white p-4 flex items-center justify-center min-h-[88px]">
+                      <img
+                        src={selectedHistoryItem.customerSignatureUrl}
+                        alt="Customer signature"
+                        className="max-h-24 max-w-full object-contain"
+                      />
+                    </div>
+                  </div>
+                )}
+
+                {/* No notes/items/photo/sig placeholder */}
+                {!selectedHistoryItem.notes
+                  && selectedHistoryItem.items.length === 0
+                  && !selectedHistoryItem.photoUrl
+                  && !selectedHistoryItem.customerSignatureUrl && (
+                  <div className="text-center py-6 text-sm text-muted-foreground">
+                    No additional details recorded for this service.
+                  </div>
+                )}
+
               </div>
+            )}
+
+            {/* Footer */}
+            <div className="sticky bottom-0 bg-background border-t border-border px-6 py-4 flex justify-end">
+              <Button variant="outline" onClick={() => setHistoryDetailOpen(false)}>Close</Button>
             </div>
           </DialogContent>
         </Dialog>
