@@ -350,6 +350,8 @@ export default function ViewQuotationPage() {
   }
 
   // ── Shared PDF builder ─────────────────────────────────────────────────────
+  // Now uses a fixed A4 page with page-break awareness (checkY) so long
+  // quotations flow cleanly onto extra pages instead of clipping.
   const buildPdfDoc = async (stampToggle: boolean = false): Promise<{ doc: jsPDF; filename: string } | null> => {
     if (!quotation) return null
 
@@ -445,7 +447,6 @@ export default function ViewQuotationPage() {
           y += bannerH + 6
         } else if (headerStyle === "single_logo") {
           y = renderSingleLogoHeader(doc, profile, y, logoBase64, pageW, margin, [tr, tg, tb])
-          y -= 20 // Pull up the content below the header to remove the gap
         } else {
           let logoX = margin
           let logoAdded = false
@@ -593,8 +594,7 @@ export default function ViewQuotationPage() {
           rowPageBreak: "avoid",
         })
 
-        // Reduced gap after table
-        y = (doc as any).lastAutoTable.finalY + 4
+        y = (doc as any).lastAutoTable.finalY + 8
 
         // Helper: if remaining space on page is less than `needed` mm, add a new page
         const checkY = (currentY: number, needed: number = 12): number => {
@@ -653,7 +653,7 @@ export default function ViewQuotationPage() {
         doc.setFontSize(9)
         doc.setTextColor(0, 0, 0)
         doc.text(('RUPEES ' + toWords(Math.round(grandTotal)) + ' ONLY').toUpperCase(), margin, y)
-        y += 5 // Reduced gap
+        y += 10
 
         // ── Comparative specs OR payment/tax block ───────────────────────
         if (isComparative && comparativeDetails.length > 0) {
@@ -679,7 +679,7 @@ export default function ViewQuotationPage() {
         } else {
           if (profile?.bank_name || profile?.account_no || profile?.ifsc_code || profile?.upi_id || quotation.payment_terms) {
             y = checkY(y, 30)
-            y += 4 // Reduced gap
+            y += 10
             doc.setFontSize(9)
             doc.setFont("helvetica", "bold")
             doc.setTextColor(0, 0, 0)
@@ -696,7 +696,7 @@ export default function ViewQuotationPage() {
 
           if (quotation.include_gst) {
             y = checkY(y, 25)
-            y += 4 // Reduced gap
+            y += 6
             doc.setFontSize(9)
             doc.setFont("helvetica", "bold")
             doc.setTextColor(0, 0, 0)
@@ -708,10 +708,12 @@ export default function ViewQuotationPage() {
             if (profile?.pan_number) { doc.text(`PAN: ${safeStr(profile.pan_number)}`, margin, y); y += 4 }
             doc.text("GST @ 18% will be charged as per applicable rules.", margin, y)
             y += 4
-            y += 4 // Reduced gap
+            y += 6
           }
         }
 
+        // Keep terms and authorization together on a dedicated second A4 page
+        // for quotations with more than five line items.
         const moveTermsToSecondPage = items.length > 5
         if (moveTermsToSecondPage && doc.internal.getNumberOfPages() === 1) {
           doc.addPage()
@@ -737,9 +739,9 @@ export default function ViewQuotationPage() {
         }
 
         // ── Signature / closing ───────────────────────────────────────────
+        // Keep the signature close to the terms on page two; otherwise anchor it to the page bottom.
         const sigBlockH = shouldIncludeStamp && stampBase64 ? 60 : 30
-        y = checkY(y + 10, sigBlockH)
-        
+        y = moveTermsToSecondPage ? y + 10 : pageH - margin - sigBlockH + 10
         doc.setFont('helvetica', 'normal')
         doc.setFontSize(9)
         doc.setTextColor(0, 0, 0)
@@ -777,6 +779,8 @@ export default function ViewQuotationPage() {
         return 0
       }
 
+      // Always A4 — autoTable handles page breaks for the table automatically;
+      // checkY handles page breaks for all text sections below the table.
       const doc = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" })
       renderQuotation(doc)
 
