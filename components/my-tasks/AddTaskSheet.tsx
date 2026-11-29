@@ -292,7 +292,7 @@ export function AddTaskSheet({
   async function save() {
     if (!validateTitle()) return
     
-    // BUG FIX: Prevent saving if orgId is missing
+    // Prevent saving if orgId is missing
     if (!isEditing && !orgId) {
       setServerError('Organization ID is missing. Please refresh the page and try again.')
       return
@@ -307,8 +307,7 @@ export function AddTaskSheet({
       description: form.description.trim() || null,
       week_day:    form.frequency === 'weekly'  ? form.week_day  : null,
       month_day:   form.frequency === 'monthly' ? form.month_day : null,
-      xp_per_completion: 0,
-      is_active:   true, // BUG FIX: Added missing required database field
+      is_active:   true,
       updated_at:  new Date().toISOString(),
     }
 
@@ -323,7 +322,7 @@ export function AddTaskSheet({
       onOpenChange(false)
       onSaved()
     } catch (err) {
-      // BUG FIX: Log the actual error so you can see exactly what Postgres rejects
+      // Log the actual error so you can see exactly what Postgres rejects
       console.error("SAVE ERROR DETAILS:", err) 
       setServerError('Could not save this task. Check your connection and try again.')
     } finally {
