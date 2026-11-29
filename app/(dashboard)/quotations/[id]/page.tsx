@@ -722,10 +722,12 @@ export default function ViewQuotationPage() {
 
         // ── Terms & conditions ────────────────────────────────────────────
         if (quotation.notes) {
-          const noteLines = doc.splitTextToSize(safeStr(quotation.notes), pageW - 2 * margin)
-          y = checkY(y, Math.min(noteLines.length * 4 + 10, 40))
+          const keepTermsOnFirstPage = items.length <= 5
+          const termsWidth = keepTermsOnFirstPage ? pageW - 2 * margin - 55 : pageW - 2 * margin
+          const noteLines = doc.splitTextToSize(safeStr(quotation.notes), termsWidth)
+          if (!keepTermsOnFirstPage) y = checkY(y, Math.min(noteLines.length * 4 + 10, 40))
           y += 3
-          doc.setFontSize(9)
+          doc.setFontSize(keepTermsOnFirstPage ? 8 : 9)
           doc.setFont("helvetica", "bold")
           doc.setTextColor(0, 0, 0)
           doc.text("Terms & Conditions:", margin, y)
@@ -733,7 +735,7 @@ export default function ViewQuotationPage() {
           doc.setFont("helvetica", "normal")
           doc.setTextColor(80, 80, 80)
           doc.text(noteLines, margin, y)
-          y += (noteLines.length * 4)
+          y += noteLines.length * (keepTermsOnFirstPage ? 3.5 : 4)
         }
 
         // ── Signature / closing ───────────────────────────────────────────
