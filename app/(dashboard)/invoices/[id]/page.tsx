@@ -633,8 +633,8 @@ export default function ViewInvoicePage() {
         }
 
         // Keep terms and authorization together on a dedicated second A4 page
-        // for invoices with four or more line items.
-        const moveTermsToSecondPage = items.length >= 4
+        // for invoices with more than five line items.
+        const moveTermsToSecondPage = items.length > 5
         if (moveTermsToSecondPage && doc.internal.getNumberOfPages() === 1) {
           doc.addPage()
           y = margin
