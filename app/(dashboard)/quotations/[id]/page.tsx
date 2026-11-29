@@ -712,6 +712,14 @@ export default function ViewQuotationPage() {
           }
         }
 
+        // Keep terms and authorization together on a dedicated second A4 page
+        // for quotations with four or more line items.
+        const moveTermsToSecondPage = items.length >= 4
+        if (moveTermsToSecondPage && doc.internal.getNumberOfPages() === 1) {
+          doc.addPage()
+          y = margin
+        }
+
         // ── Terms & conditions ────────────────────────────────────────────
         if (quotation.notes) {
           const noteLines = doc.splitTextToSize(safeStr(quotation.notes), pageW - 2 * margin)
