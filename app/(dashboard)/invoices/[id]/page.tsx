@@ -632,6 +632,14 @@ export default function ViewInvoicePage() {
           y += 10
         }
 
+        // Keep terms and authorization together on a dedicated second A4 page
+        // for invoices with four or more line items.
+        const moveTermsToSecondPage = items.length >= 4
+        if (moveTermsToSecondPage && doc.internal.getNumberOfPages() === 1) {
+          doc.addPage()
+          y = margin
+        }
+
         // ── Terms & conditions ────────────────────────────────────────────
         if (invoice.notes) {
           const noteLines = doc.splitTextToSize(safeStr(invoice.notes), pageW - 2 * margin)
@@ -649,9 +657,10 @@ export default function ViewInvoicePage() {
         }
 
         // ── Signature / closing ───────────────────────────────────────────
+        // Anchor this block to the page, not the flowing content above it.
+        // This keeps the stamp/signature on the current A4 page when the invoice is short.
         const sigBlockH = shouldIncludeStamp && stampBase64 ? 60 : 30
-        y = checkY(y, sigBlockH)
-        y += 10
+        y = pageH - margin - sigBlockH + 10
         doc.setFont('helvetica', 'normal')
         doc.setFontSize(9)
         doc.setTextColor(0, 0, 0)
