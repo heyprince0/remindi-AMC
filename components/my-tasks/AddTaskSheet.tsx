@@ -250,7 +250,6 @@ export function AddTaskSheet({
     setBaseline(next)
     setTitleError(null)
     setServerError(null)
-    // Focus the title field after the sheet animation settles
     setTimeout(() => titleRef.current?.focus(), 120)
   }, [open, task])
 
@@ -292,6 +291,13 @@ export function AddTaskSheet({
 
   async function save() {
     if (!validateTitle()) return
+    
+    // BUG FIX: Prevent saving if orgId is missing
+    if (!isEditing && !orgId) {
+      setServerError('Organization ID is missing. Please refresh the page and try again.')
+      return
+    }
+
     setSaving(true)
     setServerError(null)
 
@@ -302,6 +308,7 @@ export function AddTaskSheet({
       week_day:    form.frequency === 'weekly'  ? form.week_day  : null,
       month_day:   form.frequency === 'monthly' ? form.month_day : null,
       xp_per_completion: 0,
+      is_active:   true, // BUG FIX: Added missing required database field
       updated_at:  new Date().toISOString(),
     }
 
@@ -315,7 +322,9 @@ export function AddTaskSheet({
       toast.success(isEditing ? 'Task updated' : 'Task created')
       onOpenChange(false)
       onSaved()
-    } catch {
+    } catch (err) {
+      // BUG FIX: Log the actual error so you can see exactly what Postgres rejects
+      console.error("SAVE ERROR DETAILS:", err) 
       setServerError('Could not save this task. Check your connection and try again.')
     } finally {
       setSaving(false)
@@ -352,7 +361,6 @@ export function AddTaskSheet({
         <SheetContent
           side="right"
           className="flex w-full flex-col gap-0 overflow-hidden p-0 sm:max-w-lg"
-          // Prevent accidental close on outside click when form is dirty
           onInteractOutside={e => {
             if (isDirty(form, baseline)) e.preventDefault()
           }}
@@ -360,7 +368,6 @@ export function AddTaskSheet({
           {/* ── Header ────────────────────────────────────────────────── */}
           <SheetHeader className="border-b px-6 py-5">
             <div className="flex items-center gap-3">
-              {/* Live icon + color preview */}
               <div
                 className="flex size-10 shrink-0 items-center justify-center rounded-lg text-xl"
                 style={{ backgroundColor: form.color + '22', borderColor: form.color + '55', border: '1.5px solid' }}
@@ -384,7 +391,6 @@ export function AddTaskSheet({
           <div className="flex-1 overflow-y-auto px-6 py-6">
             <div className="flex flex-col gap-7">
 
-              {/* ── Server error (stays in sheet, not just toast) ──── */}
               {serverError && (
                 <div
                   role="alert"
@@ -394,9 +400,6 @@ export function AddTaskSheet({
                 </div>
               )}
 
-              {/* ───────────────────────────────────────────────────── */}
-              {/* SECTION 1 — Basics                                    */}
-              {/* ───────────────────────────────────────────────────── */}
               <Section title="Basics">
                 <Field
                   id="task-title"
@@ -433,14 +436,10 @@ export function AddTaskSheet({
 
               <Separator />
 
-              {/* ───────────────────────────────────────────────────── */}
-              {/* SECTION 2 — Schedule                                  */}
-              {/* ───────────────────────────────────────────────────── */}
               <Section
                 title="Schedule"
                 hint="How often should this task repeat?"
               >
-                {/* Frequency segmented control */}
                 <div
                   role="radiogroup"
                   aria-label="Frequency"
@@ -465,7 +464,6 @@ export function AddTaskSheet({
                   ))}
                 </div>
 
-                {/* Weekly — day picker */}
                 {form.frequency === 'weekly' && (
                   <Field id="task-weekday" label="Repeat on">
                     <div
@@ -495,7 +493,6 @@ export function AddTaskSheet({
                   </Field>
                 )}
 
-                {/* Monthly — day of month */}
                 {form.frequency === 'monthly' && (
                   <Field id="task-monthday" label="Day of month">
                     <Select
@@ -519,14 +516,10 @@ export function AddTaskSheet({
 
               <Separator />
 
-              {/* ───────────────────────────────────────────────────── */}
-              {/* SECTION 3 — Appearance                                */}
-              {/* ───────────────────────────────────────────────────── */}
               <Section
                 title="Appearance"
                 hint="Pick an icon and color to identify this task at a glance."
               >
-                {/* Icon picker */}
                 <Field id="task-icon" label="Icon">
                   <div
                     role="radiogroup"
@@ -554,7 +547,6 @@ export function AddTaskSheet({
                   </div>
                 </Field>
 
-                {/* Color picker */}
                 <Field id="task-color" label="Color">
                   <div
                     role="radiogroup"
@@ -585,7 +577,6 @@ export function AddTaskSheet({
                   </div>
                 </Field>
 
-                {/* Priority */}
                 <Field id="task-priority" label="Priority">
                   <div
                     role="radiogroup"
@@ -616,14 +607,10 @@ export function AddTaskSheet({
 
               <Separator />
 
-              {/* ───────────────────────────────────────────────────── */}
-              {/* SECTION 4 — Streak goal                               */}
-              {/* ───────────────────────────────────────────────────── */}
               <Section
                 title="Streak goal"
                 hint="Set a target streak to help build your routine."
               >
-                {/* Streak slider */}
                 <div className="flex flex-col gap-3">
                   <div className="flex items-center justify-between">
                     <label
@@ -645,7 +632,6 @@ export function AddTaskSheet({
                     onValueChange={v => update('target_streak', v[0])}
                     aria-label="Streak goal in days"
                   />
-                  {/* Milestone markers */}
                   <div className="flex justify-between text-xs text-muted-foreground">
                     <span>3 days</span>
                     <span>1 week</span>
@@ -653,13 +639,11 @@ export function AddTaskSheet({
                     <span>90 days</span>
                   </div>
                 </div>
-
               </Section>
 
             </div>
           </div>
 
-          {/* ── Sticky footer action bar ──────────────────────────────── */}
           <div className="border-t bg-background px-6 py-4">
             <div className="flex gap-3">
               <Button
