@@ -27,7 +27,6 @@ import { Search, Download, Calendar, CheckCircle2, XCircle, Clock, FileText, X }
 import { ExportModal } from "@/components/export-modal"
 import { toast } from "sonner"
 
-// Month options for the date filter
 const MONTHS = [
   { value: 'all', label: 'All Months' },
   { value: '0', label: 'Jan' },
@@ -49,6 +48,7 @@ interface ServiceRecord extends ServiceHistory {
   contractName: string
   technicianName: string
   contractPrice: number | null
+  source: 'service_history' | 'technician_job'
 }
 
 function getStatusBadge(status: string) {
@@ -86,12 +86,10 @@ export default function ServiceHistoryPage() {
   const [loading, setLoading] = useState(true)
   const [searchTerm, setSearchTerm] = useState("")
   const [filterMonth, setFilterMonth] = useState("all")
-  // --- New: day-range filter state ---
   const [filterFromDate, setFilterFromDate] = useState("")
   const [filterToDate, setFilterToDate] = useState("")
   const [exportModalOpen, setExportModalOpen] = useState(false)
 
-  // --- Org state ---
   const [currentOrgId, setCurrentOrgId] = useState<string | null>(null)
   const [profile, setProfile] = useState<CompanyProfile | null>(null)
 
@@ -108,7 +106,6 @@ export default function ServiceHistoryPage() {
             toast.error("Could not determine your organization")
           } else if (data?.org_id) {
             setCurrentOrgId(data.org_id)
-            // Also fetch company profile for PDF
             supabase
               .from("company_profile")
               .select("*")
@@ -152,19 +149,112 @@ export default function ServiceHistoryPage() {
         .select('*')
         .eq('org_id', currentOrgId)
 
-      const records = (historyData as ServiceHistory[]).map(record => {
-        const contract = (contractsData as Contract[])?.find(c => c.id === record.contract_id)
-        const technician = (techniciansData as Technician[])?.find(t => t.id === record.technician_id)
-        const customer = (customersData as Customer[])?.find(c => c.id === contract?.customer_id)
+      const contracts = (contractsData as Contract[]) || []
+      const technicians = (techniciansData as Technician[]) || []
+      const customers = (customersData as Customer[]) || []
+
+      const contractById = new Map(contracts.map((c) => [c.id, c]))
+      const technicianById = new Map(technicians.map((t) => [t.id, t]))
+      const customerById = new Map(customers.map((c) => [c.id, c]))
+
+      // Resolve the customer for a service_history row:
+      //   1) explicit customer_id on the row (manual / non-contract job), else
+      //   2) the customer of the linked contract.
+      const resolveCustomer = (row: any): Customer | undefined => {
+        if (row?.customer_id && customerById.has(row.customer_id)) {
+          return customerById.get(row.customer_id)
+        }
+        const contract = row?.contract_id ? contractById.get(row.contract_id) : undefined
+        if (contract?.customer_id) return customerById.get(contract.customer_id)
+        return undefined
+      }
+
+      const resolveContractName = (row: any): string => {
+        const contract = row?.contract_id ? contractById.get(row.contract_id) : undefined
+        if (contract?.contract_name) return contract.contract_name
+        // Contract-less manual job — fall back to a short snippet of the notes,
+        // otherwise a generic label so the column never reads "Unknown".
+        if (row?.notes) {
+          const firstLine = String(row.notes).split('\n')[0].trim()
+          if (firstLine) return firstLine.length > 50 ? firstLine.slice(0, 50) + '…' : firstLine
+        }
+        return 'Field Service'
+      }
+
+      const baseRecords: ServiceRecord[] = ((historyData as ServiceHistory[]) || []).map((record) => {
+        const contract = record.contract_id ? contractById.get(record.contract_id) : undefined
+        const technician = record.technician_id ? technicianById.get(record.technician_id) : undefined
+        const customer = resolveCustomer(record as any)
 
         return {
           ...record,
           customerName: customer?.name || 'Unknown',
-          contractName: contract?.contract_name || 'Unknown',
+          contractName: resolveContractName(record as any),
           technicianName: technician?.name || 'Unknown',
-          contractPrice: contract?.contracts_price ?? null
+          contractPrice: contract?.contracts_price ?? null,
+          source: 'service_history' as const,
         }
       })
+
+      // ── Safety net ─────────────────────────────────────────────────────
+      // Include completed technician_jobs that don't already have a matching
+      // service_history row — covers completions logged before the write
+      // path started always inserting into service_history.
+      const { data: completedJobsData } = await supabase
+        .from('technician_jobs')
+        .select('*')
+        .eq('org_id', currentOrgId)
+        .eq('status', 'completed')
+
+      const completedJobs = (completedJobsData as any[]) || []
+
+      const representedKeys = new Set<string>()
+      for (const r of baseRecords) {
+        const dateKey = r.service_date || ''
+        const dedupeKey = r.contract_id
+          ? `c|${r.contract_id}|${dateKey}`
+          : `m|${(r as any).customer_id ?? ''}|${dateKey}`
+        representedKeys.add(dedupeKey)
+      }
+
+      const jobDerived: ServiceRecord[] = []
+      for (const job of completedJobs) {
+        const serviceDate = job.completed_at ? String(job.completed_at).split('T')[0] : null
+        if (!serviceDate) continue
+
+        const dedupeKey = job.contract_id
+          ? `c|${job.contract_id}|${serviceDate}`
+          : `m|${job.customer_id ?? ''}|${serviceDate}`
+        if (representedKeys.has(dedupeKey)) continue
+
+        const customer = job.customer_id ? customerById.get(job.customer_id) : undefined
+        const contract = job.contract_id ? contractById.get(job.contract_id) : undefined
+        const technician = job.technician_id ? technicianById.get(job.technician_id) : undefined
+
+        jobDerived.push({
+          // Cast broadly; the shape mirrors service_history + display fields.
+          ...(job as unknown as ServiceHistory),
+          id: `job-${job.id}`,
+          contract_id: job.contract_id ?? null,
+          technician_id: job.technician_id ?? null,
+          service_date: serviceDate,
+          status: 'completed',
+          notes: job.notes ?? null,
+          photo_url: job.photo_url ?? null,
+          org_id: job.org_id,
+          customerName: customer?.name || 'Unknown',
+          contractName: contract?.contract_name || job.title || 'Field Service',
+          technicianName: technician?.name || 'Unknown',
+          contractPrice: contract?.contracts_price ?? null,
+          source: 'technician_job',
+        } as unknown as ServiceRecord)
+
+        representedKeys.add(dedupeKey)
+      }
+
+      const records: ServiceRecord[] = [...baseRecords, ...jobDerived].sort((a, b) =>
+        (b.service_date || '').localeCompare(a.service_date || '')
+      )
 
       setServiceRecords(records)
       setFilteredRecords(records)
@@ -179,16 +269,15 @@ export default function ServiceHistoryPage() {
   const handleFilter = () => {
     let filtered = serviceRecords
 
-    // 1. Text search
     if (searchTerm) {
+      const q = searchTerm.toLowerCase()
       filtered = filtered.filter(r =>
-        r.customerName.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        r.contractName.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        r.technicianName.toLowerCase().includes(searchTerm.toLowerCase())
+        r.customerName.toLowerCase().includes(q) ||
+        r.contractName.toLowerCase().includes(q) ||
+        r.technicianName.toLowerCase().includes(q)
       )
     }
 
-    // 2. Month filter
     if (filterMonth !== 'all') {
       const monthNum = parseInt(filterMonth)
       filtered = filtered.filter(r => {
@@ -198,7 +287,6 @@ export default function ServiceHistoryPage() {
       })
     }
 
-    // 3. Day-range filter (From date)
     if (filterFromDate) {
       const from = new Date(filterFromDate)
       from.setHours(0, 0, 0, 0)
@@ -208,7 +296,6 @@ export default function ServiceHistoryPage() {
       })
     }
 
-    // 4. Day-range filter (To date)
     if (filterToDate) {
       const to = new Date(filterToDate)
       to.setHours(23, 59, 59, 999)
@@ -277,7 +364,6 @@ export default function ServiceHistoryPage() {
 
           {/* Date range + month */}
           <div className="flex flex-col sm:flex-row sm:items-center gap-2">
-            {/* From → To range */}
             <div className="flex items-center gap-2">
               <div className="relative flex-1 sm:flex-none">
                 <Calendar className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
@@ -304,7 +390,6 @@ export default function ServiceHistoryPage() {
               </div>
             </div>
 
-            {/* Month */}
             <Select value={filterMonth} onValueChange={setFilterMonth}>
               <SelectTrigger className="w-full sm:w-[160px]">
                 <SelectValue placeholder="Month" />
@@ -319,7 +404,6 @@ export default function ServiceHistoryPage() {
             </Select>
           </div>
 
-          {/* Clear filters */}
           {hasActiveFilters && (
             <Button
               variant="ghost"
@@ -458,7 +542,6 @@ export default function ServiceHistoryPage() {
           )}
         </div>
 
-        {/* Export Modal */}
         <ExportModal
           open={exportModalOpen}
           onOpenChange={setExportModalOpen}
