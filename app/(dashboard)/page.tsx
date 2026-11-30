@@ -23,7 +23,7 @@ import {
   DollarSign,
   TrendingUp,
   ScanBarcode,
-  ArrowLeftRight,
+  CalendarDays,
 } from "lucide-react"
 import { AddContractModal } from "@/components/add-contract-modal"
 import { subscribeToNotifications } from "@/lib/push-notifications"
@@ -628,10 +628,10 @@ export default function DashboardPage() {
             <Button
               size="icon"
               variant="outline"
-              onClick={() => router.push("/stocks?tab=movements")}
-              title="Stock Movements"
+              onClick={() => router.push("/technicians/attendance")}
+              title="Attendance"
             >
-              <ArrowLeftRight className="size-4" />
+              <CalendarDays className="size-4" />
             </Button>
             <Button size="icon" onClick={handleAddClick} title="Add Contract">
               <Plus className="size-4" />
@@ -650,9 +650,9 @@ export default function DashboardPage() {
               <ScanBarcode className="mr-2 size-4" />
               Scan Barcode
             </Button>
-            <Button size="sm" variant="outline" onClick={() => router.push("/stocks?tab=movements")}>
-              <ArrowLeftRight className="mr-2 size-4" />
-              Stock Movements
+            <Button size="sm" variant="outline" onClick={() => router.push("/technicians/attendance")}>
+              <CalendarDays className="mr-2 size-4" />
+              Attendance
             </Button>
             <Button size="sm" onClick={handleAddClick}>
               <Plus className="mr-2 size-4" />
