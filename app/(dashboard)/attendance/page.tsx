@@ -6,6 +6,22 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Badge } from '@/components/ui/badge'
 import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
+import { Label } from '@/components/ui/label'
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogFooter,
+  DialogDescription,
+} from '@/components/ui/dialog'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -30,6 +46,7 @@ import { TechnicianAttendanceCalendar } from '@/components/technician-attendance
 import {
   Users, CalendarDays, ChevronDown, ChevronRight,
   Trash2, Loader2, Search, CheckCircle2, ArrowLeft,
+  UserPlus, ClipboardList,
 } from 'lucide-react'
 import { toast } from 'sonner'
 import { useRouter } from 'next/navigation'
@@ -89,6 +106,18 @@ export default function AttendancePage() {
   const [deleteTarget, setDeleteTarget] = useState<AttendanceRecord | null>(null)
   const [deleting, setDeleting] = useState(false)
 
+  // ── Add Person dialog ─────────────────────────────────────────────
+  const [addPersonOpen, setAddPersonOpen] = useState(false)
+  const [newName, setNewName] = useState('')
+  const [newPhone, setNewPhone] = useState('')
+  const [savingPerson, setSavingPerson] = useState(false)
+
+  // ── Manual Log dialog ─────────────────────────────────────────────
+  const [manualLogOpen, setManualLogOpen] = useState(false)
+  const [logTechId, setLogTechId] = useState('')
+  const [logDate, setLogDate] = useState(todayIST())
+  const [savingLog, setSavingLog] = useState(false)
+
   // Guard: admin only
   useEffect(() => {
     if (role && role !== 'admin' && role !== 'owner') {
@@ -110,78 +139,84 @@ export default function AttendancePage() {
   }, [user?.id])
 
   // Load technicians + this-month attendance counts
-  useEffect(() => {
-    if (!currentOrgId) return
+  const loadTechnicians = async (orgId: string) => {
     setLoading(true)
 
     const now = new Date()
     const monthStart = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-01`
-    const monthEnd   = new Date(now.getFullYear(), now.getMonth() + 1, 0)
+    const monthEnd = new Date(now.getFullYear(), now.getMonth() + 1, 0)
       .toISOString().split('T')[0]
 
-    Promise.all([
+    const [{ data: techs }, { data: att }] = await Promise.all([
       supabase
         .from('technicians')
         .select('id, name, phone, status')
-        .eq('org_id', currentOrgId)
+        .eq('org_id', orgId)
         .order('name'),
       supabase
         .from('technician_attendance')
         .select('technician_id, attendance_date, scanned_at')
-        .eq('org_id', currentOrgId)
+        .eq('org_id', orgId)
         .gte('attendance_date', monthStart)
         .lte('attendance_date', monthEnd),
-    ]).then(([{ data: techs }, { data: att }]) => {
-      if (!techs) return
+    ])
 
-      const countMap = new Map<string, number>()
-      const lastSeenMap = new Map<string, string>()
-      for (const a of att ?? []) {
-        const tid = a.technician_id as string
-        countMap.set(tid, (countMap.get(tid) ?? 0) + 1)
-        const existing = lastSeenMap.get(tid)
-        if (!existing || a.attendance_date > existing) {
-          lastSeenMap.set(tid, a.attendance_date as string)
-        }
+    if (!techs) { setLoading(false); return }
+
+    const countMap = new Map<string, number>()
+    const lastSeenMap = new Map<string, string>()
+    for (const a of att ?? []) {
+      const tid = a.technician_id as string
+      countMap.set(tid, (countMap.get(tid) ?? 0) + 1)
+      const existing = lastSeenMap.get(tid)
+      if (!existing || a.attendance_date > existing) {
+        lastSeenMap.set(tid, a.attendance_date as string)
       }
+    }
 
-      setTechnicians(
-        techs.map((t) => ({
-          id: t.id,
-          name: t.name,
-          phone: t.phone,
-          status: t.status,
-          thisMonthCount: countMap.get(t.id) ?? 0,
-          lastSeen: lastSeenMap.get(t.id) ?? null,
-        }))
-      )
-      setLoading(false)
-    })
+    setTechnicians(
+      techs.map((t) => ({
+        id: t.id,
+        name: t.name,
+        phone: t.phone,
+        status: t.status,
+        thisMonthCount: countMap.get(t.id) ?? 0,
+        lastSeen: lastSeenMap.get(t.id) ?? null,
+      }))
+    )
+    setLoading(false)
+  }
+
+  useEffect(() => {
+    if (!currentOrgId) return
+    loadTechnicians(currentOrgId)
   }, [currentOrgId])
 
   // Load today's check-ins
-  useEffect(() => {
-    if (!currentOrgId) return
+  const loadTodayRecords = async (orgId: string) => {
     setLoadingToday(true)
-
-    supabase
+    const { data } = await supabase
       .from('technician_attendance')
       .select('id, attendance_date, scanned_at, technician_id, technicians(name)')
-      .eq('org_id', currentOrgId)
+      .eq('org_id', orgId)
       .eq('attendance_date', todayIST())
       .order('scanned_at', { ascending: false })
-      .then(({ data }) => {
-        setTodayRecords(
-          (data ?? []).map((r: any) => ({
-            id: r.id,
-            attendance_date: r.attendance_date,
-            scanned_at: r.scanned_at,
-            technician_id: r.technician_id,
-            technicianName: r.technicians?.name ?? 'Unknown',
-          }))
-        )
-        setLoadingToday(false)
-      })
+
+    setTodayRecords(
+      (data ?? []).map((r: any) => ({
+        id: r.id,
+        attendance_date: r.attendance_date,
+        scanned_at: r.scanned_at,
+        technician_id: r.technician_id,
+        technicianName: r.technicians?.name ?? 'Unknown',
+      }))
+    )
+    setLoadingToday(false)
+  }
+
+  useEffect(() => {
+    if (!currentOrgId) return
+    loadTodayRecords(currentOrgId)
   }, [currentOrgId])
 
   // Summary stats
@@ -216,7 +251,6 @@ export default function AttendancePage() {
 
       toast.success('Attendance record deleted')
       setTodayRecords((prev) => prev.filter((r) => r.id !== deleteTarget.id))
-      // Update technician count
       setTechnicians((prev) =>
         prev.map((t) =>
           t.id === deleteTarget.technician_id
@@ -233,28 +267,120 @@ export default function AttendancePage() {
     }
   }
 
-  // ── Render ────────────────────────────────────────────────────────────────
+  // ── Add Person ────────────────────────────────────────────────────
+  const handleAddPerson = async () => {
+    if (!currentOrgId || !newName.trim()) return
+    setSavingPerson(true)
+    try {
+      const { error } = await supabase.from('technicians').insert({
+        org_id: currentOrgId,
+        name: newName.trim(),
+        phone: newPhone.trim() || null,
+        status: 'available',
+      })
+      if (error) throw error
+
+      toast.success(`${newName.trim()} added successfully`)
+      setNewName('')
+      setNewPhone('')
+      setAddPersonOpen(false)
+      // Reload list
+      await loadTechnicians(currentOrgId)
+    } catch (err: any) {
+      console.error(err)
+      toast.error(err.message ?? 'Failed to add person')
+    } finally {
+      setSavingPerson(false)
+    }
+  }
+
+  // ── Manual Attendance Log ─────────────────────────────────────────
+  const handleManualLog = async () => {
+    if (!currentOrgId || !logTechId || !logDate) return
+    setSavingLog(true)
+    try {
+      // Use upsert so double-logging the same person+date is a no-op
+      const { error } = await supabase.from('technician_attendance').upsert(
+        {
+          org_id: currentOrgId,
+          technician_id: logTechId,
+          attendance_date: logDate,
+          scanned_at: new Date().toISOString(),
+        },
+        { onConflict: 'technician_id,attendance_date', ignoreDuplicates: true }
+      )
+      if (error) throw error
+
+      toast.success('Attendance logged successfully')
+      setLogTechId('')
+      setLogDate(todayIST())
+      setManualLogOpen(false)
+      // Refresh both lists
+      await Promise.all([
+        loadTodayRecords(currentOrgId),
+        loadTechnicians(currentOrgId),
+      ])
+    } catch (err: any) {
+      console.error(err)
+      toast.error(err.message ?? 'Failed to log attendance')
+    } finally {
+      setSavingLog(false)
+    }
+  }
+
+  // ── Render ────────────────────────────────────────────────────────
 
   return (
     <DashboardLayout>
       <div className="flex flex-col gap-6">
 
-        {/* Header with back button */}
-        <div className="flex items-start gap-3">
-          <Button
-            variant="ghost"
-            size="icon"
-            className="shrink-0 -ml-2 mt-0.5"
-            onClick={() => router.push('/technicians')}
-            aria-label="Back to Technicians"
-          >
-            <ArrowLeft className="size-5" />
-          </Button>
-          <div>
-            <h1 className="text-2xl font-bold text-foreground">Attendance</h1>
-            <p className="text-sm text-muted-foreground mt-0.5">
-              Track daily check-ins for all technicians
-            </p>
+        {/* Header */}
+        <div className="flex items-start justify-between gap-3">
+          <div className="flex items-start gap-3">
+            <Button
+              variant="ghost"
+              size="icon"
+              className="shrink-0 -ml-2 mt-0.5"
+              onClick={() => router.push('/technicians')}
+              aria-label="Back to Technicians"
+            >
+              <ArrowLeft className="size-5" />
+            </Button>
+            <div>
+              <h1 className="text-2xl font-bold text-foreground">Attendance</h1>
+              <p className="text-sm text-muted-foreground mt-0.5">
+                Track daily check-ins for all staff
+              </p>
+            </div>
+          </div>
+
+          {/* Action buttons */}
+          <div className="flex items-center gap-2 shrink-0">
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => {
+                setLogDate(todayIST())
+                setLogTechId('')
+                setManualLogOpen(true)
+              }}
+            >
+              <ClipboardList className="size-4 mr-1.5" />
+              <span className="hidden sm:inline">Log Attendance</span>
+              <span className="sm:hidden">Log</span>
+            </Button>
+            <Button
+              size="sm"
+              onClick={() => {
+                setNewName('')
+                setNewPhone('')
+                setAddPersonOpen(true)
+              }}
+            >
+              <UserPlus className="size-4 mr-1.5" />
+              <span className="hidden sm:inline">Add Person</span>
+              <span className="sm:hidden">Add</span>
+            </Button>
           </div>
         </div>
 
@@ -264,7 +390,7 @@ export default function AttendancePage() {
             <CardContent className="p-4">
               <div className="flex items-center gap-2 text-primary mb-1">
                 <Users className="size-4" />
-                <p className="text-xs font-medium">Total Technicians</p>
+                <p className="text-xs font-medium">Total Staff</p>
               </div>
               <p className="text-xl font-bold">{technicians.length}</p>
               <p className="text-xs text-muted-foreground mt-0.5">
@@ -280,7 +406,7 @@ export default function AttendancePage() {
               </div>
               <p className="text-xl font-bold text-green-800 dark:text-green-300">{presentToday}</p>
               <p className="text-xs text-green-600/70 dark:text-green-500 mt-0.5">
-                of {technicians.length} technicians
+                of {technicians.length} staff
               </p>
             </CardContent>
           </Card>
@@ -323,7 +449,7 @@ export default function AttendancePage() {
                   <Table>
                     <TableHeader>
                       <TableRow>
-                        <TableHead>Technician</TableHead>
+                        <TableHead>Name</TableHead>
                         <TableHead>Check-in Time</TableHead>
                         <TableHead />
                       </TableRow>
@@ -385,14 +511,14 @@ export default function AttendancePage() {
           </CardContent>
         </Card>
 
-        {/* Per-technician monthly view */}
+        {/* Per-person monthly view */}
         <div className="flex flex-col gap-3">
           <div className="flex items-center justify-between">
             <h2 className="text-base font-semibold">Monthly Overview</h2>
             <div className="relative w-48">
               <Search className="absolute left-2.5 top-2.5 size-4 text-muted-foreground" />
               <Input
-                placeholder="Search technician..."
+                placeholder="Search name..."
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 className="pl-8 h-9 text-sm"
@@ -405,8 +531,23 @@ export default function AttendancePage() {
               <Loader2 className="size-6 animate-spin text-muted-foreground" />
             </div>
           ) : filteredTechs.length === 0 ? (
-            <div className="text-center py-8 text-sm text-muted-foreground">
-              {search ? 'No technicians match your search' : 'No technicians in this organisation'}
+            <div className="text-center py-8 text-sm text-muted-foreground border border-dashed rounded-lg">
+              {search
+                ? 'No staff match your search'
+                : (
+                  <div className="flex flex-col items-center gap-2">
+                    <Users className="size-8 text-muted-foreground/40" />
+                    <p>No staff added yet.</p>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => { setNewName(''); setNewPhone(''); setAddPersonOpen(true) }}
+                    >
+                      <UserPlus className="size-4 mr-1.5" />
+                      Add your first person
+                    </Button>
+                  </div>
+                )}
             </div>
           ) : (
             <div className="flex flex-col gap-2">
@@ -416,7 +557,6 @@ export default function AttendancePage() {
 
                 return (
                   <Card key={tech.id} className="overflow-hidden">
-                    {/* Row header — click to expand */}
                     <button
                       type="button"
                       onClick={() => setExpandedTechId(isExpanded ? null : tech.id)}
@@ -424,14 +564,12 @@ export default function AttendancePage() {
                     >
                       <CardContent className="p-4">
                         <div className="flex items-center gap-4">
-                          {/* Avatar */}
                           <div className="flex size-10 shrink-0 items-center justify-center rounded-full bg-primary/10">
                             <span className="text-sm font-semibold text-primary">
                               {tech.name.charAt(0)}
                             </span>
                           </div>
 
-                          {/* Info */}
                           <div className="flex-1 min-w-0">
                             <div className="flex items-center gap-2 flex-wrap">
                               <p className="text-sm font-semibold truncate">{tech.name}</p>
@@ -448,7 +586,6 @@ export default function AttendancePage() {
                                 {tech.status.replace('-', ' ')}
                               </Badge>
                             </div>
-                            {/* Progress bar */}
                             <div className="mt-2 flex items-center gap-3">
                               <div className="flex-1 h-1.5 bg-muted rounded-full overflow-hidden">
                                 <div
@@ -462,7 +599,6 @@ export default function AttendancePage() {
                             </div>
                           </div>
 
-                          {/* Expand icon */}
                           <div className="shrink-0 text-muted-foreground">
                             {isExpanded
                               ? <ChevronDown className="size-4" />
@@ -472,7 +608,6 @@ export default function AttendancePage() {
                       </CardContent>
                     </button>
 
-                    {/* Expanded calendar */}
                     {isExpanded && (
                       <div className="border-t border-border px-4 pb-4 pt-3">
                         <TechnicianAttendanceCalendar technicianId={tech.id} />
@@ -487,7 +622,7 @@ export default function AttendancePage() {
 
       </div>
 
-      {/* Delete confirmation */}
+      {/* ── Delete confirmation ────────────────────────────────────── */}
       <AlertDialog open={!!deleteTarget} onOpenChange={(open) => !open && setDeleteTarget(null)}>
         <AlertDialogContent>
           <AlertDialogHeader>
@@ -509,6 +644,109 @@ export default function AttendancePage() {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+
+      {/* ── Add Person dialog ──────────────────────────────────────── */}
+      <Dialog open={addPersonOpen} onOpenChange={setAddPersonOpen}>
+        <DialogContent className="sm:max-w-sm">
+          <DialogHeader>
+            <DialogTitle>Add Person</DialogTitle>
+            <DialogDescription>
+              Add a new staff member to track attendance.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="flex flex-col gap-4 py-2">
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="add-name">Full Name <span className="text-red-500">*</span></Label>
+              <Input
+                id="add-name"
+                placeholder="e.g. Ramesh Kumar"
+                value={newName}
+                onChange={(e) => setNewName(e.target.value)}
+                onKeyDown={(e) => e.key === 'Enter' && !savingPerson && handleAddPerson()}
+              />
+            </div>
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="add-phone">Phone (optional)</Label>
+              <Input
+                id="add-phone"
+                placeholder="e.g. 9876543210"
+                value={newPhone}
+                onChange={(e) => setNewPhone(e.target.value)}
+                onKeyDown={(e) => e.key === 'Enter' && !savingPerson && handleAddPerson()}
+              />
+            </div>
+          </div>
+
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setAddPersonOpen(false)} disabled={savingPerson}>
+              Cancel
+            </Button>
+            <Button onClick={handleAddPerson} disabled={!newName.trim() || savingPerson}>
+              {savingPerson ? (
+                <><Loader2 className="size-4 mr-1.5 animate-spin" /> Saving…</>
+              ) : (
+                <><UserPlus className="size-4 mr-1.5" /> Add Person</>
+              )}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* ── Manual Log dialog ──────────────────────────────────────── */}
+      <Dialog open={manualLogOpen} onOpenChange={setManualLogOpen}>
+        <DialogContent className="sm:max-w-sm">
+          <DialogHeader>
+            <DialogTitle>Log Attendance</DialogTitle>
+            <DialogDescription>
+              Manually mark attendance for a staff member on a specific date.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="flex flex-col gap-4 py-2">
+            <div className="flex flex-col gap-1.5">
+              <Label>Person <span className="text-red-500">*</span></Label>
+              <Select value={logTechId} onValueChange={setLogTechId}>
+                <SelectTrigger>
+                  <SelectValue placeholder="Select person" />
+                </SelectTrigger>
+                <SelectContent>
+                  {technicians.map((t) => (
+                    <SelectItem key={t.id} value={t.id}>
+                      {t.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="log-date">Date <span className="text-red-500">*</span></Label>
+              <Input
+                id="log-date"
+                type="date"
+                value={logDate}
+                max={todayIST()}
+                onChange={(e) => setLogDate(e.target.value)}
+              />
+            </div>
+          </div>
+
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setManualLogOpen(false)} disabled={savingLog}>
+              Cancel
+            </Button>
+            <Button onClick={handleManualLog} disabled={!logTechId || !logDate || savingLog}>
+              {savingLog ? (
+                <><Loader2 className="size-4 mr-1.5 animate-spin" /> Logging…</>
+              ) : (
+                <><ClipboardList className="size-4 mr-1.5" /> Log Attendance</>
+              )}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
     </DashboardLayout>
   )
 }
