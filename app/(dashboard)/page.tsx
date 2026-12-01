@@ -621,17 +621,19 @@ export default function DashboardPage() {
             <h1 className="text-xl font-bold text-foreground">Dashboard</h1>
             <p className="text-xs text-muted-foreground">Service overview</p>
           </div>
-          <div className="flex gap-1.5">
+          <div className="flex items-center gap-1.5">
             <Button size="icon" variant="outline" onClick={() => setScanDialogOpen(true)} title="Scan Barcode">
               <ScanBarcode className="size-4" />
             </Button>
             <Button
-              size="icon"
+              size="sm"
               variant="outline"
               onClick={() => router.push("/technicians/attendance")}
+              className="gap-1.5 px-2.5"
               title="Attendance"
             >
               <CalendarDays className="size-4" />
+              <span className="text-xs font-medium">Attendance</span>
             </Button>
             <Button size="icon" onClick={handleAddClick} title="Add Contract">
               <Plus className="size-4" />
@@ -747,6 +749,26 @@ export default function DashboardPage() {
           <StatCard title="Total Customers" value={stats.customers} icon={Users} description="All customers" />
           <StatCard title="Technicians" value={stats.technicians} icon={Wrench} description="Available" />
         </div>
+
+        {/* ── Attendance quick access ── */}
+        <button
+          type="button"
+          onClick={() => router.push("/technicians/attendance")}
+          className="flex w-full items-center justify-between gap-3 rounded-xl border border-border bg-card p-3.5 text-left transition-all hover:bg-secondary/50 active:scale-[0.99]"
+        >
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-primary/10">
+              <CalendarDays className="size-5 text-primary" />
+            </div>
+            <div className="min-w-0">
+              <p className="text-sm font-semibold text-foreground">Staff Attendance</p>
+              <p className="text-xs text-muted-foreground truncate">
+                View today{"'"}s check-ins and monthly logs
+              </p>
+            </div>
+          </div>
+          <ArrowRight className="size-4 shrink-0 text-muted-foreground" />
+        </button>
 
         {/* ── Two-column section ── */}
         <div className="grid gap-4 lg:grid-cols-2">
