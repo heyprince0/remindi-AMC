@@ -81,7 +81,7 @@ const TIME_FMT = new Intl.DateTimeFormat('en-IN', {
 // ── Component ─────────────────────────────────────────────────────────────────
 
 export default function AttendancePage() {
-  const { user, role } = useAuth()
+  const { user } = useAuth()
   const router = useRouter()
 
   const [currentOrgId, setCurrentOrgId] = useState<string | null>(null)
@@ -112,14 +112,6 @@ export default function AttendancePage() {
   const [logTargetId, setLogTargetId]     = useState('')
   const [logDate, setLogDate]             = useState(todayIST())
   const [savingLog, setSavingLog]         = useState(false)
-
-  // Guard
-  useEffect(() => {
-    if (role && role !== 'admin' && role !== 'owner') {
-      toast.error("You don't have permission to view attendance")
-      router.push('/')
-    }
-  }, [role, router])
 
   // Load org ID
   useEffect(() => {
