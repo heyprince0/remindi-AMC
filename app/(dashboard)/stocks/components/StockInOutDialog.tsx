@@ -65,7 +65,7 @@ export default function StockInOutDialog({
   orgId,
   onSuccess,
 }: StockInOutDialogProps) {
-  const [quantity, setQuantity] = useState(0)
+  const [quantity, setQuantity] = useState("")
   const [reason, setReason] = useState("")
   const [notes, setNotes] = useState("")
   const [supplierId, setSupplierId] = useState("")
@@ -80,7 +80,7 @@ export default function StockInOutDialog({
 
   useEffect(() => {
     if (open) {
-      setQuantity(0)
+      setQuantity("")
       setReason("")
       setNotes("")
       setSupplierId("")
@@ -92,6 +92,7 @@ export default function StockInOutDialog({
       loadSuppliers()
       loadTechnicians()
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, orgId])
 
   const loadSuppliers = async () => {
@@ -127,7 +128,9 @@ export default function StockInOutDialog({
     setError("")
 
     if (!item) return
-    if (!quantity || quantity <= 0) {
+
+    const parsedQuantity = Number.parseFloat(quantity)
+    if (!quantity.trim() || !Number.isFinite(parsedQuantity) || parsedQuantity <= 0) {
       setError("Quantity must be greater than 0")
       return
     }
@@ -145,9 +148,9 @@ export default function StockInOutDialog({
 
     setLoading(true)
     try {
-      const newStock = mode === "in" 
-        ? item.current_stock + quantity 
-        : item.current_stock - quantity
+      const newStock = mode === "in"
+        ? item.current_stock + parsedQuantity
+        : item.current_stock - parsedQuantity
 
       if (mode === "out" && newStock < 0) {
         setError(`Cannot reduce stock below 0. Current stock: ${item.current_stock} ${item.unit}`)
@@ -166,7 +169,7 @@ export default function StockInOutDialog({
         org_id: orgId,
         item_id: item.id,
         movement_type: mode,
-        quantity: quantity,
+        quantity: parsedQuantity,
         reason: reason,
         supplier_id: supplierId || null,
         technician_id: (reason === "Used" || (reason === "Sold" && saleRecipientType === "technician")) ? technicianId || null : null,
@@ -213,7 +216,7 @@ export default function StockInOutDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent>
+      <DialogContent className="max-h-[90vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>
             {mode === "in" ? "Stock In" : "Stock Out"}: {item?.name}
@@ -237,9 +240,10 @@ export default function StockInOutDialog({
             <Input
               id="quantity"
               type="number"
+              inputMode="decimal"
               placeholder="0"
-              value={quantity === 0 ? "" : quantity}
-              onChange={(e) => setQuantity(e.target.value === "" ? 0 : parseFloat(e.target.value) || 0)}
+              value={quantity}
+              onChange={(e) => setQuantity(e.target.value)}
               min="0"
               step="0.01"
               required
@@ -266,7 +270,7 @@ export default function StockInOutDialog({
                 value={otherReasons.includes(reason) ? reason : ""}
                 onValueChange={(val) => setReason(val)}
               >
-                <SelectTrigger className="flex-1 sm:flex-none sm:w-[160px]">
+                <SelectTrigger className="h-8 flex-1 text-sm sm:flex-none sm:w-[160px]">
                   <SelectValue placeholder="More reasons" />
                 </SelectTrigger>
                 <SelectContent>
@@ -278,11 +282,6 @@ export default function StockInOutDialog({
                 </SelectContent>
               </Select>
             </div>
-            {reason && (
-              <p className="text-sm text-muted-foreground">
-                Selected: <span className="font-medium">{getDisplayName(reason)}</span>
-              </p>
-            )}
           </div>
 
           {/* Supplier (only for Stock In) */}
@@ -400,7 +399,7 @@ export default function StockInOutDialog({
           </div>
 
           <DialogFooter>
-            <Button variant="outline" onClick={() => onOpenChange(false)}>
+            <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
               Cancel
             </Button>
             <Button type="submit" disabled={loading}>
