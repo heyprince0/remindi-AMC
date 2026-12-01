@@ -628,7 +628,7 @@ export default function DashboardPage() {
             <Button
               size="sm"
               variant="outline"
-              onClick={() => router.push("/technicians/attendance")}
+              onClick={() => router.push("/attendance")}
               className="gap-1.5 px-2.5"
               title="Attendance"
             >
@@ -652,7 +652,7 @@ export default function DashboardPage() {
               <ScanBarcode className="mr-2 size-4" />
               Scan Barcode
             </Button>
-            <Button size="sm" variant="outline" onClick={() => router.push("/technicians/attendance")}>
+            <Button size="sm" variant="outline" onClick={() => router.push("/attendance")}>
               <CalendarDays className="mr-2 size-4" />
               Attendance
             </Button>
@@ -753,7 +753,7 @@ export default function DashboardPage() {
         {/* ── Attendance quick access ── */}
         <button
           type="button"
-          onClick={() => router.push("/technicians/attendance")}
+          onClick={() => router.push("/attendance")}
           className="flex w-full items-center justify-between gap-3 rounded-xl border border-border bg-card p-3.5 text-left transition-all hover:bg-secondary/50 active:scale-[0.99]"
         >
           <div className="flex items-center gap-3 min-w-0">
