@@ -272,7 +272,7 @@ export default function AttendancePage() {
     if (!currentOrgId || !newName.trim()) return
     setSavingPerson(true)
     try {
-      const { error } = await supabase.from('technicians').insert({
+      const { error } = await supabase.from('attendance_persons').insert({
         org_id: currentOrgId,
         name: newName.trim(),
         phone: newPhone.trim() || null,
