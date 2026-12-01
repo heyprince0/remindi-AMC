@@ -17,13 +17,15 @@ import {
 } from "@/components/ui/table"
 import { supabase, type Customer, type Contract, type ServiceHistory, type Technician, type CompanyProfile, getDaysUntilService, formatServiceFrequency } from "@/lib/supabase"
 import { useAuth } from "@/lib/auth-context"
-import { ArrowLeft, Phone, MapPin, Mail, FileText, Wrench, Calendar, CalendarDays, CalendarRange, PhoneCall, StickyNote, ArrowUpRight, CheckCircle2, Clock, AlertTriangle, Timer, RefreshCw, Download, Share2, Loader2, Banknote, Tag, Cpu, Pencil, Plus, UserCheck, HardHat } from "lucide-react"
+import { ArrowLeft, Phone, MapPin, Mail, FileText, Wrench, Calendar, CalendarDays, CalendarRange, PhoneCall, StickyNote, ArrowUpRight, CheckCircle2, Clock, AlertTriangle, Timer, RefreshCw, Download, Share2, Loader2, Banknote, Tag, Cpu, Pencil, Plus, UserCheck, HardHat, PackageOpen } from "lucide-react"
 import { toast } from "sonner"
 import jsPDF from "jspdf"
 import autoTable from "jspdf-autotable"
 import { renderSingleLogoHeader } from "@/lib/pdf-header-utils"
 import { AddCustomerModal } from "@/components/add-customer-modal"
 import { AddTechnicianJobModal } from "@/components/add-technician-job-modal"
+
+// ── Types ──────────────────────────────────────────────────────────────────────
 
 interface ServiceRecord extends ServiceHistory {
   technicianName: string
@@ -34,7 +36,6 @@ interface ContractDisplay extends Contract {
   endDate: string | null
 }
 
-// ── Payment record type (mirrors contract_payments table) ────────────────────
 interface ContractPayment {
   id: string
   contract_id: string
@@ -46,6 +47,28 @@ interface ContractPayment {
   created_by: string | null
   created_at: string
 }
+
+interface UsedItem {
+  name: string
+  qty: number
+  price?: number
+}
+
+interface HistoryDisplayItem {
+  id: string
+  completedDate: string | null
+  title: string
+  technicianName: string | null
+  source: 'manual' | 'service_alert' | 'service_history'
+  status?: string
+  notes: string | null
+  photoUrl: string | null
+  contractId: string | null
+  items: UsedItem[]
+  customerSignatureUrl?: string | null
+}
+
+// ── Helpers ────────────────────────────────────────────────────────────────────
 
 const safeStr = (val: any) => String(val ?? "-")
 
@@ -88,6 +111,14 @@ function getServiceStatusBadge(status: string) {
   }
 }
 
+function getSourceBadgeLabel(source: 'manual' | 'service_alert' | 'service_history'): string {
+  if (source === 'service_alert') return 'Service Alert'
+  if (source === 'service_history') return 'Service Record'
+  return 'Manual Job'
+}
+
+// ── Component ──────────────────────────────────────────────────────────────────
+
 export default function CustomerDetailPage() {
   const router = useRouter()
   const params = useParams()
@@ -97,6 +128,7 @@ export default function CustomerDetailPage() {
   const [customer, setCustomer] = useState<Customer | null>(null)
   const [contracts, setContracts] = useState<ContractDisplay[]>([])
   const [serviceHistory, setServiceHistory] = useState<ServiceRecord[]>([])
+  const [combinedHistory, setCombinedHistory] = useState<HistoryDisplayItem[]>([])
   const [profile, setProfile] = useState<CompanyProfile | null>(null)
   const [loading, setLoading] = useState(true)
   const [currentOrgId, setCurrentOrgId] = useState<string | null>(null)
@@ -105,10 +137,15 @@ export default function CustomerDetailPage() {
   const [editModalOpen, setEditModalOpen] = useState(false)
   const [fabOpen, setFabOpen] = useState(false)
 
+  // ── History detail dialog ────────────────────────────────────────────────────
+  const [historyDetailOpen, setHistoryDetailOpen] = useState(false)
+  const [selectedHistoryItem, setSelectedHistoryItem] = useState<HistoryDisplayItem | null>(null)
+  const [photoModalUrl, setPhotoModalUrl] = useState<string | null>(null)
+
   // ── Payment state: keyed by contract_id ─────────────────────────────────────
   const [payments, setPayments] = useState<Record<string, ContractPayment[]>>({})
 
-  // ── Assign Job flow (2-step: pick technician → job details modal) ───────────
+  // ── Assign Job flow ──────────────────────────────────────────────────────────
   const [techPickerOpen, setTechPickerOpen] = useState(false)
   const [assignJobModalOpen, setAssignJobModalOpen] = useState(false)
   const [selectedTechnicianId, setSelectedTechnicianId] = useState<string | null>(null)
@@ -206,26 +243,52 @@ export default function CustomerDetailPage() {
 
       setContracts(contractsWithExtra)
 
+      // ── Fetch all technicians for name lookups ───────────────────────────────
+      const { data: techniciansData } = await supabase
+        .from('technicians').select('*').eq('org_id', currentOrgId)
+
+      const techNameMap: Record<string, string> = {}
+      ;(techniciansData as Technician[] || []).forEach(t => { techNameMap[t.id] = t.name })
+
+      let historyWithTechnicianNames: ServiceRecord[] = []
+      let historyFromServiceHistory: HistoryDisplayItem[] = []
+
       if (contractsData && contractsData.length > 0) {
         const contractIds = (contractsData as Contract[]).map(c => c.id)
 
-        // ── Service history ──────────────────────────────────────────────────
+        // ── Service history ────────────────────────────────────────────────────
         const { data: historyData, error: historyError } = await supabase
           .from('service_history').select('*').in('contract_id', contractIds).eq('org_id', currentOrgId)
 
         if (historyError) throw historyError
 
-        const { data: techniciansData } = await supabase
-          .from('technicians').select('*').eq('org_id', currentOrgId)
-
-        const historyWithTechnicianNames = (historyData as ServiceHistory[]).map(record => {
-          const technician = (techniciansData as Technician[])?.find(t => t.id === record.technician_id)
-          return { ...record, technicianName: technician?.name || 'Unknown' }
+        historyWithTechnicianNames = (historyData as ServiceHistory[]).map(record => {
+          return { ...record, technicianName: record.technician_id ? (techNameMap[record.technician_id] || 'Unknown') : 'Unknown' }
         })
 
         setServiceHistory(historyWithTechnicianNames)
 
-        // ── Payments for all contracts ────────────────────────────────────────
+        // Build service_history display items
+        historyFromServiceHistory = historyWithTechnicianNames.map(record => {
+          const contract = (contractsData as Contract[]).find(c => c.id === record.contract_id)
+          return {
+            id: `sh-${record.id}`,
+            completedDate: record.service_date,
+            title: contract?.contract_name || 'Service Record',
+            technicianName: record.technicianName,
+            source: 'service_history' as const,
+            status: record.status,
+            notes: record.notes,
+            photoUrl: (record as any).photo_url || null,
+            contractId: record.contract_id,
+            items: Array.isArray((record as any).items_used)
+              ? (record as any).items_used.map((i: any) => ({ name: i.name, qty: i.qty, price: i.price }))
+              : [],
+            customerSignatureUrl: (record as any).customer_signature_url || null,
+          }
+        })
+
+        // ── Payments for all contracts ─────────────────────────────────────────
         const { data: paymentsData, error: paymentsError } = await supabase
           .from('contract_payments')
           .select('*')
@@ -242,6 +305,53 @@ export default function CustomerDetailPage() {
           setPayments(grouped)
         }
       }
+
+      // ── Fetch completed technician jobs for this customer ────────────────────
+      const { data: techJobsData, error: techJobsError } = await supabase
+        .from('technician_jobs')
+        .select('*')
+        .eq('customer_id', customerId)
+        .eq('org_id', currentOrgId)
+        .eq('status', 'completed')
+        .order('completed_at', { ascending: false })
+
+      if (techJobsError) throw techJobsError
+
+      const historyFromTechJobs: HistoryDisplayItem[] = ((techJobsData as any[]) || []).map(job => ({
+        id: `job-${job.id}`,
+        completedDate: job.completed_at ? job.completed_at.split('T')[0] : null,
+        title: job.title,
+        technicianName: job.technician_id ? (techNameMap[job.technician_id] || 'Unknown') : 'Unknown',
+        source: job.source === 'service_alert' ? 'service_alert' as const : 'manual' as const,
+        status: 'completed',
+        notes: job.notes || null,
+        photoUrl: job.photo_url || null,
+        contractId: job.contract_id || null,
+        items: Array.isArray(job.items_used)
+          ? job.items_used.map((i: any) => ({ name: i.name, qty: i.qty, price: i.price }))
+          : [],
+        customerSignatureUrl: job.customer_signature_url || null,
+      }))
+
+      // Dedupe: drop service_history entries that already came from a technician_job completion
+      const jobCompletionKeys = new Set(
+        historyFromTechJobs
+          .filter(j => j.contractId && j.completedDate)
+          .map(j => `${j.contractId}|${j.completedDate}`)
+      )
+      const dedupedServiceHistory = historyFromServiceHistory.filter(item => {
+        if (!item.contractId || !item.completedDate) return true
+        return !jobCompletionKeys.has(`${item.contractId}|${item.completedDate}`)
+      })
+
+      const combined = [...historyFromTechJobs, ...dedupedServiceHistory].sort((a, b) => {
+        if (!a.completedDate) return 1
+        if (!b.completedDate) return -1
+        return b.completedDate.localeCompare(a.completedDate)
+      })
+
+      setCombinedHistory(combined)
+
     } catch (error) {
       console.error('Error loading customer details:', error)
       toast.error('Failed to load customer details')
@@ -250,7 +360,7 @@ export default function CustomerDetailPage() {
     }
   }
 
-  // ── Shared PDF builder ────────────────────────────────────────────────────
+  // ── Shared PDF builder ─────────────────────────────────────────────────────
   const buildCustomerReportPdf = async (): Promise<{ doc: jsPDF; filename: string } | null> => {
     if (!customer) return null
 
@@ -322,7 +432,6 @@ export default function CustomerDetailPage() {
       doc.line(margin, y, pageW - margin, y)
       y += 6
 
-      // Customer Info
       autoTable(doc, {
         startY: y,
         head: [["CUSTOMER DETAILS", ""]],
@@ -348,7 +457,6 @@ export default function CustomerDetailPage() {
       })
       y = (doc as any).lastAutoTable.finalY + 6
 
-      // ── Payment Summary table in PDF ─────────────────────────────────────
       const totalValue = contracts.reduce((sum, c) => sum + Number(c.contracts_price ?? 0), 0)
       const totalReceived = allPaymentsList.reduce((sum, p) => sum + Number(p.amount), 0)
       const totalOutstanding = Math.max(0, totalValue - totalReceived)
@@ -374,7 +482,6 @@ export default function CustomerDetailPage() {
       })
       y = (doc as any).lastAutoTable.finalY + 4
 
-      // Per-contract payment breakdown
       if (contracts.length > 0) {
         autoTable(doc, {
           startY: y,
@@ -406,7 +513,6 @@ export default function CustomerDetailPage() {
         y = (doc as any).lastAutoTable.finalY + 8
       }
 
-      // Contracts Table
       doc.setFontSize(9)
       doc.setFont("helvetica", "bold")
       doc.setTextColor(tr, tg, tb)
@@ -449,7 +555,6 @@ export default function CustomerDetailPage() {
         y = (doc as any).lastAutoTable.finalY + 8
       }
 
-      // Service History Table
       doc.setFontSize(9)
       doc.setFont("helvetica", "bold")
       doc.setTextColor(tr, tg, tb)
@@ -488,7 +593,6 @@ export default function CustomerDetailPage() {
         y = (doc as any).lastAutoTable.finalY + 8
       }
 
-      // Signature block
       let sigY = y + 6
       if (stampBase64) {
         doc.addImage(stampBase64, stampFormat, pageW - margin - 30, sigY, 30, 30)
@@ -630,7 +734,6 @@ export default function CustomerDetailPage() {
   const activeContracts = contracts.filter(c => c.status === 'active').length
   const overdueContracts = contracts.filter(c => c.daysUntilService < 0).length
 
-  // ── Payment derived values (aggregate across all contracts) ──────────────
   const allPaymentsList = Object.values(payments).flat()
   const totalContractValue = contracts.reduce((sum, c) => sum + Number(c.contracts_price ?? 0), 0)
   const totalReceived = allPaymentsList.reduce((sum, p) => sum + Number(p.amount), 0)
@@ -771,7 +874,6 @@ export default function CustomerDetailPage() {
               </div>
             </div>
 
-            {/* Alternate Phone — only shown when present */}
             {customer.alternate_phone && (
               <div className="flex items-center gap-3">
                 <div className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-muted">
@@ -779,10 +881,7 @@ export default function CustomerDetailPage() {
                 </div>
                 <div>
                   <p className="text-[10px] text-muted-foreground uppercase tracking-wide">Alternate Phone</p>
-                  <a
-                    href={`tel:${customer.alternate_phone}`}
-                    className="font-medium text-primary hover:underline text-sm"
-                  >
+                  <a href={`tel:${customer.alternate_phone}`} className="font-medium text-primary hover:underline text-sm">
                     {customer.alternate_phone}
                   </a>
                 </div>
@@ -862,10 +961,7 @@ export default function CustomerDetailPage() {
           </CardContent>
         </Card>
 
-        {/* ═══════════════════════════════════════════════════════════════════
-            ── PAYMENT SUMMARY SECTION ──
-        ═══════════════════════════════════════════════════════════════════ */}
-
+        {/* ── PAYMENT SUMMARY SECTION ── */}
         {hasPaymentData && (
           <Card>
             <CardHeader className="pb-3">
@@ -878,7 +974,6 @@ export default function CustomerDetailPage() {
             </CardHeader>
             <CardContent className="space-y-4">
 
-              {/* ── Aggregate totals: 3-column grid ── */}
               <div className="grid grid-cols-3 gap-3">
                 <div className="rounded-lg bg-muted/50 px-3 py-2.5 text-center">
                   <p className="text-[10px] text-muted-foreground uppercase tracking-wide mb-1">Total Value</p>
@@ -902,7 +997,6 @@ export default function CustomerDetailPage() {
                 </div>
               </div>
 
-              {/* ── Overall progress bar ── */}
               {totalContractValue > 0 && (
                 <div>
                   <div className="flex items-center justify-between mb-1.5">
@@ -918,7 +1012,7 @@ export default function CustomerDetailPage() {
                 </div>
               )}
 
-              {/* ── DESKTOP: Per-contract payment breakdown table ── */}
+              {/* DESKTOP: Per-contract payment breakdown */}
               {contracts.length > 0 && (
                 <div className="hidden md:block">
                   <p className="text-[10px] font-semibold uppercase tracking-widest text-muted-foreground mb-2">
@@ -995,7 +1089,7 @@ export default function CustomerDetailPage() {
                 </div>
               )}
 
-              {/* ── MOBILE: Per-contract payment breakdown cards ── */}
+              {/* MOBILE: Per-contract payment breakdown cards */}
               {contracts.length > 0 && (
                 <div className="md:hidden space-y-2">
                   <p className="text-[10px] font-semibold uppercase tracking-widest text-muted-foreground">
@@ -1059,7 +1153,7 @@ export default function CustomerDetailPage() {
           </Card>
         )}
 
-        {/* ── Shared section header: Contracts ── */}
+        {/* ── Contracts section header ── */}
         <div className="flex items-center justify-between">
           <div>
             <h2 className="font-semibold text-foreground flex items-center gap-2">
@@ -1223,7 +1317,10 @@ export default function CustomerDetailPage() {
           )}
         </div>
 
-        {/* ── Shared section header: Service History ── */}
+        {/* ════════════════════════════════════════════════════════════════
+            SERVICE HISTORY SECTION
+        ════════════════════════════════════════════════════════════════ */}
+
         <div className="flex items-center justify-between">
           <div>
             <h2 className="font-semibold text-foreground flex items-center gap-2">
@@ -1231,7 +1328,7 @@ export default function CustomerDetailPage() {
               Service History
             </h2>
             <p className="text-xs text-muted-foreground mt-0.5">
-              {serviceHistory.length} record{serviceHistory.length !== 1 ? 's' : ''} across all contracts
+              {combinedHistory.length} record{combinedHistory.length !== 1 ? 's' : ''} across all contracts &amp; jobs
             </p>
           </div>
         </div>
@@ -1239,7 +1336,7 @@ export default function CustomerDetailPage() {
         {/* ── DESKTOP: Service History Table ── */}
         <Card className="hidden md:block -mt-2">
           <CardContent className="p-0">
-            {serviceHistory.length === 0 ? (
+            {combinedHistory.length === 0 ? (
               <div className="flex flex-col items-center justify-center py-12 gap-3 text-center">
                 <div className="flex size-12 items-center justify-center rounded-full bg-muted">
                   <Wrench className="size-5 text-muted-foreground" />
@@ -1252,31 +1349,49 @@ export default function CustomerDetailPage() {
                   <TableHeader>
                     <TableRow className="bg-muted/40 hover:bg-muted/40">
                       <TableHead className="font-semibold text-foreground">Date</TableHead>
+                      <TableHead className="font-semibold text-foreground">Title / Contract</TableHead>
                       <TableHead className="font-semibold text-foreground">Technician</TableHead>
+                      <TableHead className="font-semibold text-foreground">Source</TableHead>
                       <TableHead className="font-semibold text-foreground">Status</TableHead>
-                      <TableHead className="font-semibold text-foreground max-w-[240px]">Notes</TableHead>
+                      <TableHead className="font-semibold text-foreground max-w-[200px]">Notes</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {serviceHistory.map((record, i) => (
-                      <TableRow key={record.id} className={i % 2 !== 0 ? 'bg-muted/20' : ''}>
+                    {combinedHistory.map((item, i) => (
+                      <TableRow
+                        key={item.id}
+                        className={`cursor-pointer hover:bg-muted/50 transition-colors ${i % 2 !== 0 ? 'bg-muted/20' : ''}`}
+                        onClick={() => { setSelectedHistoryItem(item); setHistoryDetailOpen(true) }}
+                      >
                         <TableCell className="font-medium">
                           <div className="flex items-center gap-2">
                             <CalendarDays className="size-4 text-muted-foreground shrink-0" />
-                            {formatDate(record.service_date)}
+                            {formatDate(item.completedDate)}
                           </div>
+                        </TableCell>
+                        <TableCell className="font-medium max-w-[180px]">
+                          <span className="truncate block">{item.title}</span>
                         </TableCell>
                         <TableCell>
-                          <div className="flex items-center gap-2">
-                            <div className="flex size-6 shrink-0 items-center justify-center rounded-full bg-muted text-[10px] font-semibold text-muted-foreground">
-                              {record.technicianName.charAt(0)}
+                          {item.technicianName ? (
+                            <div className="flex items-center gap-2">
+                              <div className="flex size-6 shrink-0 items-center justify-center rounded-full bg-muted text-[10px] font-semibold text-muted-foreground">
+                                {item.technicianName.charAt(0)}
+                              </div>
+                              {item.technicianName}
                             </div>
-                            {record.technicianName}
-                          </div>
+                          ) : '—'}
                         </TableCell>
-                        <TableCell>{getServiceStatusBadge(record.status)}</TableCell>
-                        <TableCell className="max-w-[240px]">
-                          <span className="text-sm text-muted-foreground line-clamp-2">{record.notes || '—'}</span>
+                        <TableCell>
+                          <Badge variant="outline" className="text-xs font-normal">
+                            {getSourceBadgeLabel(item.source)}
+                          </Badge>
+                        </TableCell>
+                        <TableCell>
+                          {item.status ? getServiceStatusBadge(item.status) : '—'}
+                        </TableCell>
+                        <TableCell className="max-w-[200px]">
+                          <span className="text-sm text-muted-foreground line-clamp-2">{item.notes || '—'}</span>
                         </TableCell>
                       </TableRow>
                     ))}
@@ -1289,7 +1404,7 @@ export default function CustomerDetailPage() {
 
         {/* ── MOBILE: Service History — timeline ── */}
         <div className="md:hidden -mt-2">
-          {serviceHistory.length === 0 ? (
+          {combinedHistory.length === 0 ? (
             <div className="flex flex-col items-center justify-center rounded-xl border bg-card py-10 gap-3 text-center">
               <div className="flex size-12 items-center justify-center rounded-full bg-muted">
                 <Wrench className="size-5 text-muted-foreground" />
@@ -1298,31 +1413,58 @@ export default function CustomerDetailPage() {
             </div>
           ) : (
             <div className="rounded-xl border bg-card divide-y divide-border overflow-hidden">
-              {serviceHistory.map((record) => {
+              {combinedHistory.map((item) => {
                 const dotColor =
-                  record.status === 'completed' ? 'bg-alert-success' :
-                  record.status === 'partial' ? 'bg-alert-due-today' :
-                  record.status === 'cancelled' ? 'bg-alert-overdue' : 'bg-muted-foreground'
+                  item.status === 'completed' ? 'bg-alert-success' :
+                  item.status === 'partial' ? 'bg-alert-due-today' :
+                  item.status === 'cancelled' ? 'bg-alert-overdue' : 'bg-green-500'
                 return (
-                  <div key={record.id} className="flex items-start gap-3 px-4 py-3.5">
+                  <div
+                    key={item.id}
+                    className="flex items-start gap-3 px-4 py-3.5 cursor-pointer hover:bg-muted/30 active:bg-muted/50 transition-colors"
+                    onClick={() => { setSelectedHistoryItem(item); setHistoryDetailOpen(true) }}
+                  >
                     <div className="flex flex-col items-center shrink-0 mt-1.5">
                       <div className={`size-2.5 rounded-full ${dotColor}`} />
                     </div>
                     <div className="min-w-0 flex-1">
-                      <div className="flex items-center justify-between gap-2">
-                        <p className="text-sm font-medium text-foreground">{formatDate(record.service_date)}</p>
-                        {getServiceStatusBadge(record.status)}
-                      </div>
-                      <div className="flex items-center gap-1.5 mt-0.5">
-                        <div className="flex size-4 shrink-0 items-center justify-center rounded-full bg-muted text-[9px] font-bold text-muted-foreground">
-                          {record.technicianName.charAt(0)}
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <p className="text-sm font-medium text-foreground leading-snug truncate">{item.title}</p>
+                          <p className="text-xs text-muted-foreground mt-0.5">{formatDate(item.completedDate)}</p>
                         </div>
-                        <p className="text-xs text-muted-foreground">{record.technicianName}</p>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <Badge variant="outline" className="text-[10px] font-normal px-1.5 py-0">
+                            {getSourceBadgeLabel(item.source)}
+                          </Badge>
+                        </div>
                       </div>
-                      {record.notes && (
+                      {item.technicianName && (
+                        <div className="flex items-center gap-1.5 mt-1">
+                          <div className="flex size-4 shrink-0 items-center justify-center rounded-full bg-muted text-[9px] font-bold text-muted-foreground">
+                            {item.technicianName.charAt(0)}
+                          </div>
+                          <p className="text-xs text-muted-foreground">{item.technicianName}</p>
+                        </div>
+                      )}
+                      {item.notes && (
                         <p className="text-xs text-muted-foreground mt-1.5 leading-relaxed line-clamp-2 italic">
-                          "{record.notes}"
+                          &quot;{item.notes}&quot;
                         </p>
+                      )}
+                      {item.items && item.items.length > 0 && (
+                        <div className="flex flex-wrap gap-1 mt-1.5">
+                          {item.items.slice(0, 3).map((it, idx) => (
+                            <span key={idx} className="inline-flex items-center gap-1 text-[11px] bg-muted rounded px-1.5 py-0.5">
+                              <PackageOpen className="size-2.5 text-muted-foreground shrink-0" />
+                              <span className="font-medium">{it.name}</span>
+                              <span className="text-muted-foreground">×{it.qty}</span>
+                            </span>
+                          ))}
+                          {item.items.length > 3 && (
+                            <span className="text-[11px] text-muted-foreground px-1">+{item.items.length - 3} more</span>
+                          )}
+                        </div>
                       )}
                     </div>
                   </div>
@@ -1333,6 +1475,10 @@ export default function CustomerDetailPage() {
         </div>
 
       </div>
+
+      {/* ════════════════════════════════════════════════════════════════
+          MODALS & DIALOGS
+      ════════════════════════════════════════════════════════════════ */}
 
       {currentOrgId && (
         <AddCustomerModal
@@ -1348,7 +1494,149 @@ export default function CustomerDetailPage() {
         />
       )}
 
-      {/* ── Mobile FAB — hidden on md+ ───────────────────────────────────── */}
+      {/* ── History Detail Dialog ── */}
+      <Dialog open={historyDetailOpen} onOpenChange={setHistoryDetailOpen}>
+        <DialogContent className="sm:max-w-lg max-h-[90vh] overflow-y-auto p-0">
+          {/* Sticky header */}
+          <div className="sticky top-0 z-10 bg-background border-b border-border px-6 py-4">
+            <DialogHeader>
+              <DialogTitle className="flex items-center gap-2 text-base pr-6">
+                <CheckCircle2 className="size-5 text-green-600 shrink-0" />
+                <span className="truncate">{selectedHistoryItem?.title}</span>
+              </DialogTitle>
+            </DialogHeader>
+          </div>
+
+          {selectedHistoryItem && (
+            <div className="px-6 py-5 space-y-5">
+
+              {/* Meta: date, technician, source */}
+              <div className="flex flex-wrap items-center gap-2 pb-4 border-b border-border">
+                <Badge variant="outline" className="text-xs font-normal">
+                  {getSourceBadgeLabel(selectedHistoryItem.source)}
+                </Badge>
+                <span className="text-sm text-muted-foreground">
+                  {selectedHistoryItem.completedDate
+                    ? new Date(selectedHistoryItem.completedDate + 'T00:00:00').toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric' })
+                    : 'Date unknown'}
+                </span>
+                {selectedHistoryItem.technicianName && (
+                  <>
+                    <span className="text-muted-foreground/40">·</span>
+                    <div className="flex items-center gap-1.5">
+                      <div className="flex size-5 shrink-0 items-center justify-center rounded-full bg-muted text-[9px] font-bold text-muted-foreground">
+                        {selectedHistoryItem.technicianName.charAt(0)}
+                      </div>
+                      <span className="text-sm font-medium text-foreground">{selectedHistoryItem.technicianName}</span>
+                    </div>
+                  </>
+                )}
+                {selectedHistoryItem.status && (
+                  <>
+                    <span className="text-muted-foreground/40">·</span>
+                    {getServiceStatusBadge(selectedHistoryItem.status)}
+                  </>
+                )}
+              </div>
+
+              {/* Notes */}
+              {selectedHistoryItem.notes && (
+                <div className="rounded-xl bg-muted/40 px-4 py-3">
+                  <p className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wide mb-1.5">Notes</p>
+                  <p className="text-sm whitespace-pre-wrap leading-relaxed">{selectedHistoryItem.notes}</p>
+                </div>
+              )}
+
+              {/* Items used */}
+              {selectedHistoryItem.items.length > 0 && (
+                <div>
+                  <p className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wide mb-2">Items / Parts Used</p>
+                  <div className="rounded-xl border divide-y overflow-hidden">
+                    {selectedHistoryItem.items.map((item, i) => (
+                      <div key={i} className="flex items-center gap-3 px-3 py-2.5">
+                        <PackageOpen className="size-3.5 text-muted-foreground shrink-0" />
+                        <span className="flex-1 text-sm font-medium">{item.name}</span>
+                        <span className="text-xs text-muted-foreground tabular-nums">×{item.qty}</span>
+                        {item.price !== undefined && item.price > 0 && (
+                          <span className="text-xs font-semibold text-foreground tabular-nums">
+                            ₹{(item.price * item.qty).toLocaleString('en-IN')}
+                          </span>
+                        )}
+                      </div>
+                    ))}
+                    {selectedHistoryItem.items.some(i => (i.price || 0) > 0) && (
+                      <div className="flex items-center justify-between px-3 py-2.5 bg-muted/50">
+                        <span className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">Total</span>
+                        <span className="text-sm font-bold text-foreground tabular-nums">
+                          ₹{selectedHistoryItem.items.reduce((s, i) => s + (i.price || 0) * i.qty, 0).toLocaleString('en-IN')}
+                        </span>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {/* Work photo */}
+              {selectedHistoryItem.photoUrl && (
+                <div>
+                  <p className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wide mb-2">Work Photo</p>
+                  <button
+                    type="button"
+                    onClick={() => setPhotoModalUrl(selectedHistoryItem!.photoUrl)}
+                    className="block w-full overflow-hidden rounded-xl border hover:opacity-90 transition-opacity focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    aria-label="View full photo"
+                  >
+                    <img src={selectedHistoryItem.photoUrl} alt="Completed work" className="max-h-48 w-full object-cover" />
+                    <p className="text-center text-xs text-muted-foreground py-1.5 bg-muted/40">Tap to view full size</p>
+                  </button>
+                </div>
+              )}
+
+              {/* Customer signature */}
+              {selectedHistoryItem.customerSignatureUrl && (
+                <div>
+                  <p className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wide mb-2">Customer Signature</p>
+                  <div className="rounded-xl border bg-white p-4 flex items-center justify-center min-h-[88px]">
+                    <img
+                      src={selectedHistoryItem.customerSignatureUrl}
+                      alt="Customer signature"
+                      className="max-h-24 max-w-full object-contain"
+                    />
+                  </div>
+                </div>
+              )}
+
+              {/* Empty state */}
+              {!selectedHistoryItem.notes
+                && selectedHistoryItem.items.length === 0
+                && !selectedHistoryItem.photoUrl
+                && !selectedHistoryItem.customerSignatureUrl && (
+                <div className="text-center py-6 text-sm text-muted-foreground">
+                  No additional details recorded for this service.
+                </div>
+              )}
+
+            </div>
+          )}
+
+          {/* Sticky footer */}
+          <div className="sticky bottom-0 bg-background border-t border-border px-6 py-4 flex justify-end">
+            <Button variant="outline" onClick={() => setHistoryDetailOpen(false)}>Close</Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      {/* ── Photo lightbox ── */}
+      <Dialog open={!!photoModalUrl} onOpenChange={(open) => !open && setPhotoModalUrl(null)}>
+        <DialogContent className="max-w-3xl">
+          <DialogHeader><DialogTitle>Completed Work Photo</DialogTitle></DialogHeader>
+          {photoModalUrl && (
+            <img src={photoModalUrl} alt="Full-size completed work" className="max-h-[70vh] w-full rounded-lg object-contain" />
+          )}
+        </DialogContent>
+      </Dialog>
+
+      {/* ── Mobile FAB ── */}
       <button
         onClick={() => setFabOpen(true)}
         className="fixed bottom-[calc(5rem+env(safe-area-inset-bottom))] right-4 z-50 md:hidden flex size-14 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-lg transition-transform hover:scale-105 active:scale-95"
@@ -1357,7 +1645,7 @@ export default function CustomerDetailPage() {
         <Plus className="size-6" />
       </button>
 
-      {/* ── Create dialog — shared between FAB and desktop button ─────────── */}
+      {/* ── Create dialog ── */}
       <Dialog open={fabOpen} onOpenChange={setFabOpen}>
         <DialogContent className="sm:max-w-sm">
           <DialogHeader>
@@ -1370,7 +1658,6 @@ export default function CustomerDetailPage() {
           </DialogHeader>
 
           <div className="grid grid-cols-2 gap-3 py-2">
-            {/* Quotation */}
             <button
               onClick={() => {
                 const p = new URLSearchParams()
@@ -1387,7 +1674,6 @@ export default function CustomerDetailPage() {
               <span>Quotation</span>
             </button>
 
-            {/* Invoice */}
             <button
               onClick={() => {
                 const p = new URLSearchParams()
@@ -1407,9 +1693,7 @@ export default function CustomerDetailPage() {
         </DialogContent>
       </Dialog>
 
-      {/* ══════════════════════════════════════════════════════════════
-          STEP 1 — TECHNICIAN PICKER
-      ═══════════════════════════════════════════════════════════════ */}
+      {/* ── STEP 1: Technician Picker ── */}
       <Dialog open={techPickerOpen} onOpenChange={setTechPickerOpen}>
         <DialogContent className="sm:max-w-sm">
           <DialogHeader>
@@ -1478,11 +1762,7 @@ export default function CustomerDetailPage() {
         </DialogContent>
       </Dialog>
 
-      {/* ══════════════════════════════════════════════════════════════
-          STEP 2 — JOB DETAILS MODAL
-          AddTechnicianJobModal already handles all job fields.
-          customerId pre-fills the customer selector inside the modal.
-      ═══════════════════════════════════════════════════════════════ */}
+      {/* ── STEP 2: Job Details Modal ── */}
       {user && currentOrgId && selectedTechnicianId && (
         <AddTechnicianJobModal
           open={assignJobModalOpen}
