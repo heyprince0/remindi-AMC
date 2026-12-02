@@ -750,26 +750,6 @@ export default function DashboardPage() {
           <StatCard title="Technicians" value={stats.technicians} icon={Wrench} description="Available" />
         </div>
 
-        {/* ── Attendance quick access ── */}
-        <button
-          type="button"
-          onClick={() => router.push("/attendance")}
-          className="flex w-full items-center justify-between gap-3 rounded-xl border border-border bg-card p-3.5 text-left transition-all hover:bg-secondary/50 active:scale-[0.99]"
-        >
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-primary/10">
-              <CalendarDays className="size-5 text-primary" />
-            </div>
-            <div className="min-w-0">
-              <p className="text-sm font-semibold text-foreground">Staff Attendance</p>
-              <p className="text-xs text-muted-foreground truncate">
-                View today{"'"}s check-ins and monthly logs
-              </p>
-            </div>
-          </div>
-          <ArrowRight className="size-4 shrink-0 text-muted-foreground" />
-        </button>
-
         {/* ── Two-column section ── */}
         <div className="grid gap-4 lg:grid-cols-2">
           {/* ── Upcoming Services ── */}
