@@ -1,9 +1,8 @@
 "use client"
 
-import { useEffect, useRef, useState } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useRouter, useSearchParams } from "next/navigation"
 import { DashboardLayout } from "@/components/dashboard-layout"
-import ProductAutocompleteInput from "@/components/ProductAutocompleteInput"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -19,7 +18,7 @@ import {
 } from "@/components/ui/select"
 import { supabase, type QuotationItem } from "@/lib/supabase"
 import { useAuth } from "@/lib/auth-context"
-import { Plus, Trash2, Save, ArrowLeft, Loader2, Percent, Search, X } from "lucide-react"
+import { Plus, Trash2, Save, ArrowLeft, Loader2, Percent, Search, X , PackageOpen } from "lucide-react"
 import { toast } from "sonner"
 import Link from "next/link"
 
@@ -39,6 +38,110 @@ const UNIT_OPTIONS = [
   "Feet (ft)", "Kilogram (kg)", "Liter (L)", "Box",
   "Pack", "Roll", "Hour (hr)", "Day", "Job", "Visit"
 ]
+
+
+// ─── ItemDescriptionInput ────────────────────────────────────────────────────
+// Replaces ProductAutocompleteInput.
+// Suggestions come from two sources:
+//   1. DB: distinct item names from technician_jobs.items_used (completed jobs)
+//   2. Session: description values already typed in other rows on this form
+// Prefix matches rank above substring matches — same logic as technician page.
+
+interface ItemDescriptionInputProps {
+  id: string
+  value: string
+  onChange: (val: string) => void
+  allItemNames: string[]        // loaded from DB via loadItemSuggestions
+  sessionDescriptions: string[] // other rows in the current form
+}
+
+function ItemDescriptionInput({
+  id,
+  value,
+  onChange,
+  allItemNames,
+  sessionDescriptions,
+}: ItemDescriptionInputProps) {
+  const [showSuggestions, setShowSuggestions] = useState(false)
+  const inputRef = useRef<HTMLInputElement>(null)
+  const dropdownRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    const handler = (e: MouseEvent) => {
+      if (
+        dropdownRef.current && !dropdownRef.current.contains(e.target as Node) &&
+        inputRef.current && !inputRef.current.contains(e.target as Node)
+      ) {
+        setShowSuggestions(false)
+      }
+    }
+    document.addEventListener("mousedown", handler)
+    return () => document.removeEventListener("mousedown", handler)
+  }, [])
+
+  // Merge DB history + session rows, dedupe case-insensitively, rank prefix > substring
+  const suggestions = useMemo(() => {
+    const seen = new Map<string, string>()
+    sessionDescriptions.forEach((d) => {
+      const t = d.trim()
+      if (t) seen.set(t.toLowerCase(), t)
+    })
+    allItemNames.forEach((n) => {
+      const t = n.trim()
+      if (t && !seen.has(t.toLowerCase())) seen.set(t.toLowerCase(), t)
+    })
+    const combined = Array.from(seen.values()).sort((a, b) => a.localeCompare(b))
+
+    const q = value.trim().toLowerCase()
+    if (!q) return combined.slice(0, 8)
+
+    const prefix: string[] = []
+    const substring: string[] = []
+    for (const n of combined) {
+      const lower = n.toLowerCase()
+      if (lower.startsWith(q)) prefix.push(n)
+      else if (lower.includes(q)) substring.push(n)
+    }
+    return [...prefix, ...substring].slice(0, 8)
+  }, [value, allItemNames, sessionDescriptions])
+
+  return (
+    <div className="relative">
+      <Input
+        ref={inputRef}
+        id={id}
+        value={value}
+        placeholder="e.g. Filter, Oil seal, Capacitor repair"
+        autoComplete="off"
+        onChange={(e) => { onChange(e.target.value); setShowSuggestions(true) }}
+        onFocus={() => setShowSuggestions(true)}
+        onKeyDown={(e) => { if (e.key === "Escape") setShowSuggestions(false) }}
+      />
+      {showSuggestions && suggestions.length > 0 && (
+        <div
+          ref={dropdownRef}
+          className="absolute z-50 top-full mt-1 left-0 right-0 rounded-lg border border-border bg-popover shadow-lg overflow-hidden"
+        >
+          {suggestions.map((name) => (
+            <button
+              key={name}
+              type="button"
+              className="w-full flex items-center gap-2 px-3 py-2.5 text-sm text-left hover:bg-accent hover:text-accent-foreground transition-colors"
+              onMouseDown={(e) => {
+                e.preventDefault()
+                onChange(name)
+                setShowSuggestions(false)
+              }}
+            >
+              <PackageOpen className="size-3 text-muted-foreground shrink-0" />
+              {name}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
 
 // ─── CustomerAutocomplete ─────────────────────────────────────────────────────
 
@@ -419,6 +522,61 @@ export default function NewInvoicePage() {
     }))
   }
 
+
+  // ── Item suggestions — same system as technician page ───────────────────
+  // Reads distinct item names from technician_jobs.items_used (JSONB) across
+  // all completed jobs in the org. Also merges descriptions already typed in
+  // other rows of this form (session-based). See ItemDescriptionInput above.
+  const [allItemNames, setAllItemNames] = useState<string[]>([])
+
+  const loadItemSuggestions = useCallback(async () => {
+    if (!currentOrgId) return
+    try {
+      const namesByKey = new Map<string, string>()
+      const pageSize = 500
+      let offset = 0
+      let hasMore = true
+
+      while (hasMore) {
+        const { data, error } = await supabase
+          .from("technician_jobs")
+          .select("items_used")
+          .eq("org_id", currentOrgId)
+          .eq("status", "completed")
+          .not("items_used", "is", null)
+          .range(offset, offset + pageSize - 1)
+
+        if (error) throw error
+
+        for (const row of data ?? []) {
+          let items: unknown = row.items_used
+          if (typeof items === "string") {
+            try { items = JSON.parse(items) } catch { continue }
+          }
+          if (!Array.isArray(items)) continue
+          for (const item of items) {
+            if (!item || typeof item !== "object" || !("name" in item)) continue
+            const name = typeof item.name === "string" ? item.name.trim() : ""
+            if (name && !namesByKey.has(name.toLowerCase())) {
+              namesByKey.set(name.toLowerCase(), name)
+            }
+          }
+        }
+
+        hasMore = (data?.length ?? 0) === pageSize
+        offset += pageSize
+      }
+
+      setAllItemNames(Array.from(namesByKey.values()).sort((a, b) => a.localeCompare(b)))
+    } catch (err) {
+      console.error("Failed to load item suggestions:", err)
+    }
+  }, [currentOrgId])
+
+  useEffect(() => {
+    if (currentOrgId) loadItemSuggestions()
+  }, [currentOrgId, loadItemSuggestions])
+
   // ── save ──────────────────────────────────────────────────────────────────
   const handleSave = async () => {
     if (!user?.id || !currentOrgId) return
@@ -664,12 +822,15 @@ export default function NewInvoicePage() {
               <div key={item.id} className="flex flex-col sm:flex-row gap-2">
                 <div className="flex-1 space-y-2">
                   <Label htmlFor={`desc-${item.id}`} className="text-xs">Description</Label>
-                  <ProductAutocompleteInput
+                  <ItemDescriptionInput
                     id={`desc-${item.id}`}
                     value={item.description}
-                    orgId={currentOrgId}
+                    allItemNames={allItemNames}
+                    sessionDescriptions={items
+                      .filter((i) => i.id !== item.id)
+                      .map((i) => i.description)
+                      .filter(Boolean)}
                     onChange={(val) => handleItemChange(item.id, "description", val)}
-                    onProductSelect={(product) => handleProductSelect(item.id, product)}
                   />
                 </div>
                 <div className="w-20 space-y-2">
