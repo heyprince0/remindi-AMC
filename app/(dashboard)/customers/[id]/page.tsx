@@ -17,7 +17,7 @@ import {
 } from "@/components/ui/table"
 import { supabase, type Customer, type Contract, type ServiceHistory, type Technician, type CompanyProfile, getDaysUntilService, formatServiceFrequency } from "@/lib/supabase"
 import { useAuth } from "@/lib/auth-context"
-import { ArrowLeft, Phone, MapPin, Mail, FileText, Wrench, Calendar, CalendarDays, CalendarRange, PhoneCall, StickyNote, ArrowUpRight, CheckCircle2, Clock, AlertTriangle, Timer, RefreshCw, Download, Share2, Loader2, Banknote, Tag, Cpu, Pencil, Plus, UserCheck, HardHat, PackageOpen } from "lucide-react"
+import { ArrowLeft, Phone, MapPin, Mail, FileText, Wrench, Calendar, CalendarDays, CalendarRange, PhoneCall, StickyNote, ArrowUpRight, CheckCircle2, Clock, AlertTriangle, Timer, RefreshCw, Download, Share2, Loader2, Banknote, Tag, Cpu, Pencil, Plus, UserCheck, HardHat, PackageOpen, Trash2 } from "lucide-react"
 import { toast } from "sonner"
 import jsPDF from "jspdf"
 import autoTable from "jspdf-autotable"
@@ -151,6 +151,9 @@ export default function CustomerDetailPage() {
   const [selectedTechnicianId, setSelectedTechnicianId] = useState<string | null>(null)
   const [technicians, setTechnicians] = useState<Technician[]>([])
   const [loadingTechnicians, setLoadingTechnicians] = useState(false)
+
+  // ── Service history delete state ───────────────────────────────────────────
+  const [deletingHistoryId, setDeletingHistoryId] = useState<string | null>(null)
 
   useEffect(() => {
     if (user?.id) {
@@ -357,6 +360,40 @@ export default function CustomerDetailPage() {
       toast.error('Failed to load customer details')
     } finally {
       setLoading(false)
+    }
+  }
+
+  // ── Delete service history item ────────────────────────────────────────────
+  const handleDeleteHistoryItem = async (item: HistoryDisplayItem) => {
+    if (!currentOrgId) return
+    setDeletingHistoryId(item.id)
+    try {
+      if (item.id.startsWith('sh-')) {
+        // Came from service_history table
+        const recordId = item.id.replace('sh-', '')
+        const { error } = await supabase
+          .from('service_history')
+          .delete()
+          .eq('id', recordId)
+          .eq('org_id', currentOrgId)
+        if (error) throw error
+      } else if (item.id.startsWith('job-')) {
+        // Came from technician_jobs table
+        const jobId = item.id.replace('job-', '')
+        const { error } = await supabase
+          .from('technician_jobs')
+          .delete()
+          .eq('id', jobId)
+          .eq('org_id', currentOrgId)
+        if (error) throw error
+      }
+      setCombinedHistory(prev => prev.filter(h => h.id !== item.id))
+      toast.success('Service record deleted')
+    } catch (err) {
+      console.error('Error deleting service record:', err)
+      toast.error('Failed to delete service record')
+    } finally {
+      setDeletingHistoryId(null)
     }
   }
 
@@ -1354,6 +1391,7 @@ export default function CustomerDetailPage() {
                       <TableHead className="font-semibold text-foreground">Source</TableHead>
                       <TableHead className="font-semibold text-foreground">Status</TableHead>
                       <TableHead className="font-semibold text-foreground max-w-[200px]">Notes</TableHead>
+                      {role !== 'technician' && <TableHead className="w-10" />}
                     </TableRow>
                   </TableHeader>
                   <TableBody>
@@ -1393,6 +1431,22 @@ export default function CustomerDetailPage() {
                         <TableCell className="max-w-[200px]">
                           <span className="text-sm text-muted-foreground line-clamp-2">{item.notes || '—'}</span>
                         </TableCell>
+                        {role !== 'technician' && (
+                          <TableCell onClick={(e) => e.stopPropagation()}>
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              className="size-7 text-muted-foreground hover:text-alert-overdue"
+                              disabled={deletingHistoryId === item.id}
+                              onClick={() => handleDeleteHistoryItem(item)}
+                            >
+                              {deletingHistoryId === item.id
+                                ? <Loader2 className="size-3.5 animate-spin" />
+                                : <Trash2 className="size-3.5" />
+                              }
+                            </Button>
+                          </TableCell>
+                        )}
                       </TableRow>
                     ))}
                   </TableBody>
@@ -1437,6 +1491,20 @@ export default function CustomerDetailPage() {
                           <Badge variant="outline" className="text-[10px] font-normal px-1.5 py-0">
                             {getSourceBadgeLabel(item.source)}
                           </Badge>
+                          {role !== 'technician' && (
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              className="size-6 text-muted-foreground hover:text-alert-overdue shrink-0"
+                              disabled={deletingHistoryId === item.id}
+                              onClick={(e) => { e.stopPropagation(); handleDeleteHistoryItem(item) }}
+                            >
+                              {deletingHistoryId === item.id
+                                ? <Loader2 className="size-3 animate-spin" />
+                                : <Trash2 className="size-3" />
+                              }
+                            </Button>
+                          )}
                         </div>
                       </div>
                       {item.technicianName && (
