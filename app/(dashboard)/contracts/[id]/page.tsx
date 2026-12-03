@@ -176,6 +176,9 @@ export default function ContractDetailPage() {
   })
   const [paymentErrors, setPaymentErrors] = useState<Record<string, string>>({})
 
+  // ── Service history delete state ───────────────────────────────────────────
+  const [deletingServiceHistoryId, setDeletingServiceHistoryId] = useState<string | null>(null)
+
   useEffect(() => {
     if (user?.id) {
       supabase
@@ -291,10 +294,6 @@ export default function ContractDetailPage() {
       setServiceHistory(historyWithTechnicianNames)
 
       // ── Resolve ASSIGNED (current) technician name ──────────────────────
-      // Priority 1: contract-level technician field (if you ever add one)
-      // Priority 2: latest PENDING technician_jobs row for this contract
-      //             ← this is what AssignTechnicianModal writes on reassignment
-      // Priority 3: most recent service_history record (historical fallback)
       const assignedTechIdFromContract =
         (contractData as any).technician_id ??
         (contractData as any).assigned_technician_id ??
@@ -430,6 +429,27 @@ export default function ContractDetailPage() {
       toast.error('Failed to remove payment')
     } finally {
       setDeletingPaymentId(null)
+    }
+  }
+
+  // ── Service history delete handler ─────────────────────────────────────────
+  const handleDeleteServiceHistory = async (recordId: string) => {
+    if (!currentOrgId) return
+    setDeletingServiceHistoryId(recordId)
+    try {
+      const { error } = await supabase
+        .from('service_history')
+        .delete()
+        .eq('id', recordId)
+        .eq('org_id', currentOrgId)
+      if (error) throw error
+      setServiceHistory(prev => prev.filter(r => r.id !== recordId))
+      toast.success('Service record deleted')
+    } catch (err) {
+      console.error('Error deleting service record:', err)
+      toast.error('Failed to delete service record')
+    } finally {
+      setDeletingServiceHistoryId(null)
     }
   }
 
@@ -1070,7 +1090,7 @@ export default function ContractDetailPage() {
               </div>
             </div>
 
-            {/* ⭐ Section: Assigned Technician — reflects reassignment */}
+            {/* Section: Assigned Technician */}
             {assignedTechnicianName && (
               <>
                 <div className="border-t border-border" />
@@ -1170,7 +1190,7 @@ export default function ContractDetailPage() {
                 </div>
               </div>
 
-              {/* Progress bar — only if total value is set */}
+              {/* Progress bar */}
               {contract.contracts_price != null && totalValue > 0 && (
                 <div>
                   <div className="flex items-center justify-between mb-1.5">
@@ -1399,6 +1419,7 @@ export default function ContractDetailPage() {
                       <TableHead className="font-semibold text-foreground">Technician</TableHead>
                       <TableHead className="font-semibold text-foreground">Status</TableHead>
                       <TableHead className="font-semibold text-foreground max-w-[240px]">Notes</TableHead>
+                      {!isTechnician && <TableHead className="w-10" />}
                     </TableRow>
                   </TableHeader>
                   <TableBody>
@@ -1422,6 +1443,22 @@ export default function ContractDetailPage() {
                         <TableCell className="max-w-[240px]">
                           <span className="text-sm text-muted-foreground line-clamp-2">{record.notes || '—'}</span>
                         </TableCell>
+                        {!isTechnician && (
+                          <TableCell>
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              className="size-7 text-muted-foreground hover:text-alert-overdue"
+                              disabled={deletingServiceHistoryId === record.id}
+                              onClick={() => handleDeleteServiceHistory(record.id)}
+                            >
+                              {deletingServiceHistoryId === record.id
+                                ? <Loader2 className="size-3.5 animate-spin" />
+                                : <Trash2 className="size-3.5" />
+                              }
+                            </Button>
+                          </TableCell>
+                        )}
                       </TableRow>
                     ))}
                   </TableBody>
@@ -1457,11 +1494,27 @@ export default function ContractDetailPage() {
                         <p className="text-sm font-medium text-foreground">{formatDate(record.service_date)}</p>
                         {getMobileServiceBadge(record.status)}
                       </div>
-                      <div className="flex items-center gap-1.5 mt-0.5">
-                        <div className="flex size-4 shrink-0 items-center justify-center rounded-full bg-muted text-[9px] font-bold text-muted-foreground">
-                          {record.technicianName.charAt(0)}
+                      <div className="flex items-center justify-between mt-0.5">
+                        <div className="flex items-center gap-1.5">
+                          <div className="flex size-4 shrink-0 items-center justify-center rounded-full bg-muted text-[9px] font-bold text-muted-foreground">
+                            {record.technicianName.charAt(0)}
+                          </div>
+                          <p className="text-xs text-muted-foreground">{record.technicianName}</p>
                         </div>
-                        <p className="text-xs text-muted-foreground">{record.technicianName}</p>
+                        {!isTechnician && (
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            className="size-6 text-muted-foreground hover:text-alert-overdue -mr-1 shrink-0"
+                            disabled={deletingServiceHistoryId === record.id}
+                            onClick={() => handleDeleteServiceHistory(record.id)}
+                          >
+                            {deletingServiceHistoryId === record.id
+                              ? <Loader2 className="size-3 animate-spin" />
+                              : <Trash2 className="size-3" />
+                            }
+                          </Button>
+                        )}
                       </div>
                       {record.notes && (
                         <p className="text-xs text-muted-foreground mt-1.5 leading-relaxed line-clamp-2 italic">
@@ -1511,7 +1564,6 @@ export default function ContractDetailPage() {
             orgId={currentOrgId}
             onSuccess={() => {
               setAssignModalOpen(false)
-              // Reload so the newly assigned technician is reflected
               loadContractDetails()
             }}
           />
