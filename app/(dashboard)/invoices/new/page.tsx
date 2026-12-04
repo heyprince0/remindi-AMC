@@ -3,7 +3,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useRouter, useSearchParams } from "next/navigation"
 import { DashboardLayout } from "@/components/dashboard-layout"
-import ProductAutocompleteInput from "@/components/ProductAutocompleteInput"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -19,7 +18,7 @@ import {
 } from "@/components/ui/select"
 import { supabase, type QuotationItem } from "@/lib/supabase"
 import { useAuth } from "@/lib/auth-context"
-import { Plus, Trash2, Save, ArrowLeft, Loader2, Percent, Search, X } from "lucide-react"
+import { Plus, Trash2, Save, ArrowLeft, Loader2, Percent, Search, X, PackageOpen } from "lucide-react"
 import { toast } from "sonner"
 import Link from "next/link"
 
@@ -43,7 +42,115 @@ const UNIT_OPTIONS = [
   "Pack", "Roll", "Hour (hr)", "Day", "Job", "Visit"
 ]
 
-// ─── CustomerAutocomplete ─────────────────────────────────────────────────────
+// ─── ItemDescriptionInput ────────────────────────────────────────────────────
+// Same logic as the quotations page.
+// Sources:
+//   1. DB: distinct item names from technician_jobs.items_used (completed jobs)
+//   2. Session: description values already typed in other rows on this form
+// Prefix matches rank above substring matches.
+
+interface ItemDescriptionInputProps {
+  id: string
+  value: string
+  onChange: (val: string) => void
+  allItemNames: string[]
+  sessionDescriptions: string[]
+}
+
+function ItemDescriptionInput({
+  id,
+  value,
+  onChange,
+  allItemNames,
+  sessionDescriptions,
+}: ItemDescriptionInputProps) {
+  const [showSuggestions, setShowSuggestions] = useState(false)
+  const inputRef = useRef<HTMLInputElement>(null)
+  const dropdownRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    const handler = (e: MouseEvent) => {
+      if (
+        dropdownRef.current && !dropdownRef.current.contains(e.target as Node) &&
+        inputRef.current && !inputRef.current.contains(e.target as Node)
+      ) {
+        setShowSuggestions(false)
+      }
+    }
+    document.addEventListener("mousedown", handler)
+    return () => document.removeEventListener("mousedown", handler)
+  }, [])
+
+  const suggestions = useMemo(() => {
+    const seen = new Map<string, string>()
+    sessionDescriptions.forEach((d) => {
+      const t = d.trim()
+      if (t) seen.set(t.toLowerCase(), t)
+    })
+    allItemNames.forEach((n) => {
+      const t = n.trim()
+      if (t && !seen.has(t.toLowerCase())) seen.set(t.toLowerCase(), t)
+    })
+    const combined = Array.from(seen.values()).sort((a, b) => a.localeCompare(b))
+
+    const q = value.trim().toLowerCase()
+    if (!q) return combined.slice(0, 8)
+
+    const prefix: string[] = []
+    const substring: string[] = []
+    for (const n of combined) {
+      const lower = n.toLowerCase()
+      if (lower.startsWith(q)) prefix.push(n)
+      else if (lower.includes(q)) substring.push(n)
+    }
+    return [...prefix, ...substring].slice(0, 8)
+  }, [value, allItemNames, sessionDescriptions])
+
+  return (
+    <div className="relative">
+      <Input
+        ref={inputRef}
+        id={id}
+        value={value}
+        placeholder="e.g. Filter, Oil seal, Capacitor repair"
+        autoComplete="off"
+        onChange={(e) => { onChange(e.target.value); setShowSuggestions(true) }}
+        onFocus={() => setShowSuggestions(true)}
+        onKeyDown={(e) => { if (e.key === "Escape") setShowSuggestions(false) }}
+      />
+      {showSuggestions && suggestions.length > 0 && (
+        <div
+          ref={dropdownRef}
+          className="absolute z-50 top-full mt-1 left-0 right-0 rounded-lg border border-border bg-popover shadow-lg overflow-hidden"
+        >
+          {suggestions.map((name) => (
+            <button
+              key={name}
+              type="button"
+              className="w-full flex items-center gap-2 px-3 py-2.5 text-sm text-left hover:bg-accent hover:text-accent-foreground transition-colors"
+              onMouseDown={(e) => {
+                e.preventDefault()
+                onChange(name)
+                setShowSuggestions(false)
+              }}
+            >
+              <PackageOpen className="size-3 text-muted-foreground shrink-0" />
+              {name}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
+
+// ─── CustomerAutocomplete (quotations-style: live debounced search) ──────────
+// Matches the quotations page behaviour exactly:
+//   - Live ilike query against `customers` on every keystroke (220 ms debounce)
+//   - Dropdown opens only when there are real results
+//   - No preloaded list, no merge, no empty dropdown on focus
+// Customer record still carries district/state/pin_code so the invoice
+// autofill can prefer the values stored on the customer row.
 
 interface CustomerAutocompleteProps {
   value: string
@@ -52,7 +159,6 @@ interface CustomerAutocompleteProps {
   onClear: () => void
   orgId: string | null
   selectedId: string | null
-  allCustomers: CustomerRecord[]   // preloaded full list for instant suggestions
 }
 
 function CustomerAutocomplete({
@@ -62,32 +168,12 @@ function CustomerAutocomplete({
   onClear,
   orgId,
   selectedId,
-  allCustomers,
 }: CustomerAutocompleteProps) {
   const [results, setResults] = useState<CustomerRecord[]>([])
   const [open, setOpen] = useState(false)
   const [fetching, setFetching] = useState(false)
   const containerRef = useRef<HTMLDivElement>(null)
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null)
-
-  // Merge live search results + preloaded list (instant, prefix-first), dedupe by id
-  const displayedResults = useMemo(() => {
-    const q = value.trim().toLowerCase()
-    let instant: CustomerRecord[]
-    if (q.length >= 1) {
-      const prefix    = allCustomers.filter(c =>  c.name.toLowerCase().startsWith(q))
-      const substring = allCustomers.filter(c => !c.name.toLowerCase().startsWith(q) && c.name.toLowerCase().includes(q))
-      instant = [...prefix, ...substring]
-    } else {
-      instant = allCustomers.slice(0, 8)
-    }
-    // Live search results sit on top (may include recently-added customers)
-    const seen = new Set<string>()
-    const merged: CustomerRecord[] = []
-    for (const c of results) { seen.add(c.id); merged.push(c) }
-    for (const c of instant) { if (!seen.has(c.id)) { seen.add(c.id); merged.push(c) } }
-    return merged.slice(0, 10)
-  }, [value, allCustomers, results])
 
   useEffect(() => {
     const handler = (e: MouseEvent) => {
@@ -146,7 +232,7 @@ function CustomerAutocomplete({
           id="customer-name"
           value={value}
           onChange={handleChange}
-          onFocus={() => setOpen(true)}
+          onFocus={() => value.trim().length >= 1 && results.length > 0 && setOpen(true)}
           placeholder="Type customer name to search…"
           className="pl-9 pr-9"
           autoComplete="off"
@@ -163,9 +249,9 @@ function CustomerAutocomplete({
         )}
       </div>
 
-      {open && displayedResults.length > 0 && (
+      {open && results.length > 0 && (
         <div className="absolute z-50 mt-1 w-full rounded-md border bg-popover shadow-md overflow-hidden">
-          {displayedResults.map((c) => (
+          {results.map((c) => (
             <button
               key={c.id}
               type="button"
@@ -181,7 +267,7 @@ function CustomerAutocomplete({
         </div>
       )}
 
-      {open && !fetching && displayedResults.length === 0 && value.trim().length >= 1 && (
+      {open && !fetching && results.length === 0 && value.trim().length >= 1 && (
         <div className="absolute z-50 mt-1 w-full rounded-md border bg-popover shadow-md px-3 py-2.5 text-sm text-muted-foreground">
           No customers found — you can still type the name manually.
         </div>
@@ -333,28 +419,56 @@ export default function NewInvoicePage() {
     setInvoiceDate(new Date().toISOString().split("T")[0])
   }, [])
 
+  // ── Item suggestions — same system as quotations page ────────────────────
+  const [allItemNames, setAllItemNames] = useState<string[]>([])
 
-  // ── Preload all customers for instant name suggestions ───────────────────
-  const [allCustomers, setAllCustomers] = useState<CustomerRecord[]>([])
-
-  const loadAllCustomers = useCallback(async () => {
+  const loadItemSuggestions = useCallback(async () => {
     if (!currentOrgId) return
     try {
-      const { data, error } = await supabase
-        .from("customers")
-        .select("id, name, phone, address, district, state, pin_code")
-        .eq("org_id", currentOrgId)
-        .order("name", { ascending: true })
-      if (error) throw error
-      setAllCustomers((data as CustomerRecord[]) ?? [])
+      const namesByKey = new Map<string, string>()
+      const pageSize = 500
+      let offset = 0
+      let hasMore = true
+
+      while (hasMore) {
+        const { data, error } = await supabase
+          .from("technician_jobs")
+          .select("items_used")
+          .eq("org_id", currentOrgId)
+          .eq("status", "completed")
+          .not("items_used", "is", null)
+          .range(offset, offset + pageSize - 1)
+
+        if (error) throw error
+
+        for (const row of data ?? []) {
+          let items: unknown = row.items_used
+          if (typeof items === "string") {
+            try { items = JSON.parse(items) } catch { continue }
+          }
+          if (!Array.isArray(items)) continue
+          for (const item of items) {
+            if (!item || typeof item !== "object" || !("name" in item)) continue
+            const name = typeof item.name === "string" ? item.name.trim() : ""
+            if (name && !namesByKey.has(name.toLowerCase())) {
+              namesByKey.set(name.toLowerCase(), name)
+            }
+          }
+        }
+
+        hasMore = (data?.length ?? 0) === pageSize
+        offset += pageSize
+      }
+
+      setAllItemNames(Array.from(namesByKey.values()).sort((a, b) => a.localeCompare(b)))
     } catch (err) {
-      console.error("Failed to preload customers:", err)
+      console.error("Failed to load item suggestions:", err)
     }
   }, [currentOrgId])
 
   useEffect(() => {
-    if (currentOrgId) loadAllCustomers()
-  }, [currentOrgId, loadAllCustomers])
+    if (currentOrgId) loadItemSuggestions()
+  }, [currentOrgId, loadItemSuggestions])
 
   // ── autofill handler ──────────────────────────────────────────────────────
   const handleCustomerSelect = async (customer: CustomerRecord) => {
@@ -376,7 +490,6 @@ export default function NewInvoicePage() {
     setCustomerPinCode("")
     if (!currentOrgId) return
 
-    // 1. Check invoices first (most recent 5, pick first with any location data)
     const { data: prevInvoices } = await supabase
       .from("invoices")
       .select("client_district, client_state, client_pin_code")
@@ -396,7 +509,6 @@ export default function NewInvoicePage() {
       return
     }
 
-    // 2. Fall back to quotations if no invoice had location data
     const { data: prevQuotes } = await supabase
       .from("quotations")
       .select("client_district, client_state, client_pin_code")
@@ -456,22 +568,6 @@ export default function NewInvoicePage() {
         updated.amount = (updated.quantity || 0) * (updated.unit_price || 0)
       }
       return updated
-    }))
-  }
-
-  const handleProductSelect = (
-    itemId: string,
-    product: { description: string; unit: string; unit_price: number }
-  ) => {
-    setItems(prev => prev.map(item => {
-      if (item.id !== itemId) return item
-      return {
-        ...item,
-        description: product.description,
-        unit: product.unit,
-        unit_price: product.unit_price,
-        amount: (item.quantity || 1) * product.unit_price,
-      }
     }))
   }
 
@@ -596,7 +692,6 @@ export default function NewInvoicePage() {
                 onClear={handleCustomerClear}
                 orgId={currentOrgId}
                 selectedId={selectedCustomerId}
-                allCustomers={allCustomers}
               />
               {selectedCustomerId && (
                 <p className="text-xs text-emerald-600 font-medium flex items-center gap-1">
@@ -721,12 +816,15 @@ export default function NewInvoicePage() {
               <div key={item.id} className="flex flex-col sm:flex-row gap-2">
                 <div className="flex-1 space-y-2">
                   <Label htmlFor={`desc-${item.id}`} className="text-xs">Description</Label>
-                  <ProductAutocompleteInput
+                  <ItemDescriptionInput
                     id={`desc-${item.id}`}
                     value={item.description}
-                    orgId={currentOrgId}
+                    allItemNames={allItemNames}
+                    sessionDescriptions={items
+                      .filter((i) => i.id !== item.id)
+                      .map((i) => i.description)
+                      .filter(Boolean)}
                     onChange={(val) => handleItemChange(item.id, "description", val)}
-                    onProductSelect={(product) => handleProductSelect(item.id, product)}
                   />
                 </div>
                 <div className="w-20 space-y-2">
