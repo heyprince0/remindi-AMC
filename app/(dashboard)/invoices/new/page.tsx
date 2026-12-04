@@ -29,9 +29,6 @@ interface CustomerRecord {
   name: string
   phone: string | null
   address: string | null
-  district: string | null
-  state: string | null
-  pin_code: string | null
 }
 
 // ─── constants ───────────────────────────────────────────────────────────────
@@ -147,10 +144,9 @@ function ItemDescriptionInput({
 // ─── CustomerAutocomplete (quotations-style: live debounced search) ──────────
 // Matches the quotations page behaviour exactly:
 //   - Live ilike query against `customers` on every keystroke (220 ms debounce)
+//   - Selects only id, name, phone, address (same columns as quotations page)
 //   - Dropdown opens only when there are real results
 //   - No preloaded list, no merge, no empty dropdown on focus
-// Customer record still carries district/state/pin_code so the invoice
-// autofill can prefer the values stored on the customer row.
 
 interface CustomerAutocompleteProps {
   value: string
@@ -175,6 +171,7 @@ function CustomerAutocomplete({
   const containerRef = useRef<HTMLDivElement>(null)
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
+  // Close dropdown when clicking outside
   useEffect(() => {
     const handler = (e: MouseEvent) => {
       if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
@@ -195,7 +192,7 @@ function CustomerAutocomplete({
     try {
       const { data, error } = await supabase
         .from("customers")
-        .select("id, name, phone, address, district, state, pin_code")
+        .select("id, name, phone, address")
         .eq("org_id", orgId)
         .ilike("name", `%${query.trim()}%`)
         .order("name", { ascending: true })
@@ -260,7 +257,7 @@ function CustomerAutocomplete({
             >
               <span className="font-medium text-foreground">{c.name}</span>
               <span className="text-xs text-muted-foreground mt-0.5 truncate">
-                {[c.address, c.district, c.state, c.pin_code].filter(Boolean).join(", ") || c.phone || "—"}
+                {c.address || c.phone || "—"}
               </span>
             </button>
           ))}
@@ -344,26 +341,7 @@ export default function NewInvoicePage() {
     if (!currentOrgId) return
 
     const lookup = async () => {
-      // 1. Check invoices first
-      const { data: prevInvoices } = await supabase
-        .from("invoices")
-        .select("client_district, client_state, client_pin_code")
-        .eq("org_id", currentOrgId)
-        .eq("client_name", name)
-        .order("created_at", { ascending: false })
-        .limit(5)
-
-      const fromInvoice = prevInvoices?.find(
-        (i) => i.client_district || i.client_state || i.client_pin_code
-      )
-      if (fromInvoice) {
-        setCustomerDistrict(fromInvoice.client_district ?? "")
-        setCustomerState(fromInvoice.client_state ?? "")
-        setCustomerPinCode(fromInvoice.client_pin_code ?? "")
-        return
-      }
-
-      // 2. Fall back to quotations
+      // 1. Check quotations first
       const { data: prevQuotes } = await supabase
         .from("quotations")
         .select("client_district, client_state, client_pin_code")
@@ -379,6 +357,25 @@ export default function NewInvoicePage() {
         setCustomerDistrict(fromQuote.client_district ?? "")
         setCustomerState(fromQuote.client_state ?? "")
         setCustomerPinCode(fromQuote.client_pin_code ?? "")
+        return
+      }
+
+      // 2. Fall back to invoices
+      const { data: prevInvoices } = await supabase
+        .from("invoices")
+        .select("client_district, client_state, client_pin_code")
+        .eq("org_id", currentOrgId)
+        .eq("client_name", name)
+        .order("created_at", { ascending: false })
+        .limit(5)
+
+      const fromInvoice = prevInvoices?.find(
+        (i) => i.client_district || i.client_state || i.client_pin_code
+      )
+      if (fromInvoice) {
+        setCustomerDistrict(fromInvoice.client_district ?? "")
+        setCustomerState(fromInvoice.client_state ?? "")
+        setCustomerPinCode(fromInvoice.client_pin_code ?? "")
       }
     }
 
@@ -420,6 +417,9 @@ export default function NewInvoicePage() {
   }, [])
 
   // ── Item suggestions — same system as quotations page ────────────────────
+  // Reads distinct item names from technician_jobs.items_used (JSONB) across
+  // all completed jobs in the org. Also merges descriptions already typed in
+  // other rows of this form (session-based). See ItemDescriptionInput above.
   const [allItemNames, setAllItemNames] = useState<string[]>([])
 
   const loadItemSuggestions = useCallback(async () => {
@@ -471,44 +471,21 @@ export default function NewInvoicePage() {
   }, [currentOrgId, loadItemSuggestions])
 
   // ── autofill handler ──────────────────────────────────────────────────────
+  // Fills address from the customers table, then looks up district / state /
+  // pin_code from the most recent quotation or invoice for that customer name.
+  // Same lookup order as the quotations page: quotations first, then invoices.
   const handleCustomerSelect = async (customer: CustomerRecord) => {
     setSelectedCustomerId(customer.id)
     setCustomerName(customer.name)
     setCustomerAddress(customer.address ?? "")
-
-    // Fill district/state/pin directly from the customers table if present
-    if (customer.district || customer.state || customer.pin_code) {
-      setCustomerDistrict(customer.district ?? "")
-      setCustomerState(customer.state ?? "")
-      setCustomerPinCode(customer.pin_code ?? "")
-      return
-    }
-
-    // Fallback: look up from past invoices / quotations
+    // Reset location fields while we fetch
     setCustomerDistrict("")
     setCustomerState("")
     setCustomerPinCode("")
+
     if (!currentOrgId) return
 
-    const { data: prevInvoices } = await supabase
-      .from("invoices")
-      .select("client_district, client_state, client_pin_code")
-      .eq("org_id", currentOrgId)
-      .eq("client_name", customer.name)
-      .order("created_at", { ascending: false })
-      .limit(5)
-
-    const fromInvoice = prevInvoices?.find(
-      (i) => i.client_district || i.client_state || i.client_pin_code
-    )
-
-    if (fromInvoice) {
-      setCustomerDistrict(fromInvoice.client_district ?? "")
-      setCustomerState(fromInvoice.client_state ?? "")
-      setCustomerPinCode(fromInvoice.client_pin_code ?? "")
-      return
-    }
-
+    // 1. Check quotations first (most recent 5, pick first with any location data)
     const { data: prevQuotes } = await supabase
       .from("quotations")
       .select("client_district, client_state, client_pin_code")
@@ -525,6 +502,26 @@ export default function NewInvoicePage() {
       setCustomerDistrict(fromQuote.client_district ?? "")
       setCustomerState(fromQuote.client_state ?? "")
       setCustomerPinCode(fromQuote.client_pin_code ?? "")
+      return
+    }
+
+    // 2. Fall back to invoices if no quotation had location data
+    const { data: prevInvoices } = await supabase
+      .from("invoices")
+      .select("client_district, client_state, client_pin_code")
+      .eq("org_id", currentOrgId)
+      .eq("client_name", customer.name)
+      .order("created_at", { ascending: false })
+      .limit(5)
+
+    const fromInvoice = prevInvoices?.find(
+      (i) => i.client_district || i.client_state || i.client_pin_code
+    )
+
+    if (fromInvoice) {
+      setCustomerDistrict(fromInvoice.client_district ?? "")
+      setCustomerState(fromInvoice.client_state ?? "")
+      setCustomerPinCode(fromInvoice.client_pin_code ?? "")
     }
   }
 
