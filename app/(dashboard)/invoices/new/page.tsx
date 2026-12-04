@@ -1,6 +1,6 @@
 "use client"
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { useRouter, useSearchParams } from "next/navigation"
 import { DashboardLayout } from "@/components/dashboard-layout"
 import ProductAutocompleteInput from "@/components/ProductAutocompleteInput"
@@ -44,11 +44,6 @@ const UNIT_OPTIONS = [
 ]
 
 // ─── CustomerAutocomplete ─────────────────────────────────────────────────────
-// Two suggestion sources:
-//   1. allCustomers (preloaded at page mount) — instant prefix/substring filter
-//   2. Live debounced ilike search (keeps working for newly added customers)
-// Results are merged and deduplicated by id. Selecting any result auto-fills
-// address, district, state, and pin_code directly — no extra round-trip needed.
 
 interface CustomerAutocompleteProps {
   value: string
@@ -57,7 +52,7 @@ interface CustomerAutocompleteProps {
   onClear: () => void
   orgId: string | null
   selectedId: string | null
-  allCustomers: CustomerRecord[]   // preloaded full list passed from parent
+  allCustomers: CustomerRecord[]   // preloaded full list for instant suggestions
 }
 
 function CustomerAutocomplete({
@@ -69,48 +64,47 @@ function CustomerAutocomplete({
   selectedId,
   allCustomers,
 }: CustomerAutocompleteProps) {
-  const [liveResults, setLiveResults] = useState<CustomerRecord[]>([])
+  const [results, setResults] = useState<CustomerRecord[]>([])
   const [open, setOpen] = useState(false)
   const [fetching, setFetching] = useState(false)
   const containerRef = useRef<HTMLDivElement>(null)
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
-  // Close dropdown on outside click
+  // Merge live search results + preloaded list (instant, prefix-first), dedupe by id
+  const displayedResults = useMemo(() => {
+    const q = value.trim().toLowerCase()
+    let instant: CustomerRecord[]
+    if (q.length >= 1) {
+      const prefix    = allCustomers.filter(c =>  c.name.toLowerCase().startsWith(q))
+      const substring = allCustomers.filter(c => !c.name.toLowerCase().startsWith(q) && c.name.toLowerCase().includes(q))
+      instant = [...prefix, ...substring]
+    } else {
+      instant = allCustomers.slice(0, 8)
+    }
+    // Live search results sit on top (may include recently-added customers)
+    const seen = new Set<string>()
+    const merged: CustomerRecord[] = []
+    for (const c of results) { seen.add(c.id); merged.push(c) }
+    for (const c of instant) { if (!seen.has(c.id)) { seen.add(c.id); merged.push(c) } }
+    return merged.slice(0, 10)
+  }, [value, allCustomers, results])
+
   useEffect(() => {
     const handler = (e: MouseEvent) => {
-      if (containerRef.current && !containerRef.current.contains(e.target as Node))
+      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
         setOpen(false)
+      }
     }
     document.addEventListener("mousedown", handler)
     return () => document.removeEventListener("mousedown", handler)
   }, [])
 
-  // Merge preloaded + live results, deduped by id, prefix matches first
-  const displayedResults = useMemo(() => {
-    const q = value.trim().toLowerCase()
-
-    // Client-side filter of preloaded list
-    let clientFiltered: CustomerRecord[]
-    if (q.length >= 1) {
-      const prefix    = allCustomers.filter(c =>  c.name.toLowerCase().startsWith(q))
-      const substring = allCustomers.filter(c => !c.name.toLowerCase().startsWith(q) && c.name.toLowerCase().includes(q))
-      clientFiltered = [...prefix, ...substring]
-    } else {
-      clientFiltered = allCustomers.slice(0, 8)
-    }
-
-    // Merge live search on top (may contain customers added after page load)
-    const seen = new Set<string>()
-    const merged: CustomerRecord[] = []
-    for (const c of liveResults)    { seen.add(c.id); merged.push(c) }
-    for (const c of clientFiltered) { if (!seen.has(c.id)) { seen.add(c.id); merged.push(c) } }
-
-    return merged.slice(0, 10)
-  }, [value, allCustomers, liveResults])
-
-  // Debounced live search (catches customers added after page load)
   const search = async (query: string) => {
-    if (!orgId || query.trim().length < 1) { setLiveResults([]); return }
+    if (!orgId || query.trim().length < 1) {
+      setResults([])
+      setOpen(false)
+      return
+    }
     setFetching(true)
     try {
       const { data, error } = await supabase
@@ -120,10 +114,12 @@ function CustomerAutocomplete({
         .ilike("name", `%${query.trim()}%`)
         .order("name", { ascending: true })
         .limit(8)
+
       if (error) throw error
-      setLiveResults((data as CustomerRecord[]) ?? [])
+      setResults((data as CustomerRecord[]) ?? [])
+      setOpen(true)
     } catch {
-      // silent — preloaded list is still available
+      // silent — user can still type manually
     } finally {
       setFetching(false)
     }
@@ -132,7 +128,6 @@ function CustomerAutocomplete({
   const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const val = e.target.value
     onChange(val)
-    setOpen(true)
     if (debounceRef.current) clearTimeout(debounceRef.current)
     debounceRef.current = setTimeout(() => search(val), 220)
   }
@@ -140,12 +135,7 @@ function CustomerAutocomplete({
   const handleSelect = (customer: CustomerRecord) => {
     onSelect(customer)
     setOpen(false)
-    setLiveResults([])
-  }
-
-  const locationLine = (c: CustomerRecord) => {
-    const parts = [c.address, c.district, c.state, c.pin_code].filter(Boolean)
-    return parts.length ? parts.join(", ") : c.phone || "—"
+    setResults([])
   }
 
   return (
@@ -156,7 +146,7 @@ function CustomerAutocomplete({
           id="customer-name"
           value={value}
           onChange={handleChange}
-          onFocus={() => { if (!open) setOpen(true) }}
+          onFocus={() => setOpen(true)}
           placeholder="Type customer name to search…"
           className="pl-9 pr-9"
           autoComplete="off"
@@ -183,7 +173,9 @@ function CustomerAutocomplete({
               className="flex flex-col w-full text-left px-3 py-2.5 text-sm hover:bg-accent transition-colors border-b border-border last:border-0"
             >
               <span className="font-medium text-foreground">{c.name}</span>
-              <span className="text-xs text-muted-foreground mt-0.5 truncate">{locationLine(c)}</span>
+              <span className="text-xs text-muted-foreground mt-0.5 truncate">
+                {[c.address, c.district, c.state, c.pin_code].filter(Boolean).join(", ") || c.phone || "—"}
+              </span>
             </button>
           ))}
         </div>
@@ -343,8 +335,6 @@ export default function NewInvoicePage() {
 
 
   // ── Preload all customers for instant name suggestions ───────────────────
-  // Loaded once when org_id is known. Merged inside CustomerAutocomplete with
-  // the live debounced search so newly-added customers still appear.
   const [allCustomers, setAllCustomers] = useState<CustomerRecord[]>([])
 
   const loadAllCustomers = useCallback(async () => {
@@ -372,7 +362,7 @@ export default function NewInvoicePage() {
     setCustomerName(customer.name)
     setCustomerAddress(customer.address ?? "")
 
-    // Fill district / state / pin directly from the customers table record if present
+    // Fill district/state/pin directly from the customers table if present
     if (customer.district || customer.state || customer.pin_code) {
       setCustomerDistrict(customer.district ?? "")
       setCustomerState(customer.state ?? "")
@@ -380,7 +370,7 @@ export default function NewInvoicePage() {
       return
     }
 
-    // Fallback: look up from past invoices / quotations for this customer name
+    // Fallback: look up from past invoices / quotations
     setCustomerDistrict("")
     setCustomerState("")
     setCustomerPinCode("")
