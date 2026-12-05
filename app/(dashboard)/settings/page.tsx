@@ -6,14 +6,13 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { Switch } from "@/components/ui/switch"
 import { useRouter } from "next/navigation"
 import { useAuth } from "@/lib/auth-context"
 import { supabase, type Profile, signOut } from "@/lib/supabase"
 import {
   Save, LogOut, Languages, Building2, SlidersHorizontal,
   User, ChevronRight, ChevronLeft, CheckCircle2, Loader2,
-  AlertCircle, QrCode, Shield, EyeOff,
+  AlertCircle, QrCode,
   PanelLeft, Lock, RotateCcw,
 } from "lucide-react"
 import { toast } from "sonner"
@@ -33,7 +32,6 @@ const SERVICE_TYPES = [
   'Pest Control', 'Generator', 'Fire Safety', 'UPS', 'Other'
 ]
 
-// ── "security" merged into "preferences" ─────────────────────────────────────
 type Tab = "company" | "preferences" | "attendance" | "account"
 
 const TABS: {
@@ -55,7 +53,7 @@ const TABS: {
   {
     id: "preferences",
     label: "Preferences",
-    description: "Language, services, sidebar & privacy",
+    description: "Language, services & sidebar",
     icon: <SlidersHorizontal className="size-5" />,
     iconBg: "bg-green-100 dark:bg-green-900/30",
     iconColor: "text-green-600 dark:text-green-400",
@@ -96,10 +94,6 @@ export default function SettingsPage() {
   const [savingLang, setSavingLang] = useState(false)
   const [savingServices, setSavingServices] = useState(false)
   const [loggingOut, setLoggingOut] = useState(false)
-
-  // ── Customer privacy setting state ───────────────────────────────────────
-  const [hideCustomerInfo, setHideCustomerInfo] = useState(false)
-  const [savingHide, setSavingHide] = useState(false)
 
   // ── Sidebar customization (per-user, saved instantly) ────────────────────
   const { hidden, isHidden, setVisible, reset } = useSidebarPrefs(user?.id)
@@ -166,22 +160,6 @@ export default function SettingsPage() {
     loadProfile()
   }, [user?.id])
 
-  // ── Load customer privacy setting from organizations ──────────────────────
-  useEffect(() => {
-    const loadOrgSecurity = async () => {
-      if (!orgId) return
-      const { data, error } = await supabase
-        .from('organizations')
-        .select('hide_customer_info')
-        .eq('id', orgId)
-        .maybeSingle()
-      if (!error && data) {
-        setHideCustomerInfo(data.hide_customer_info ?? false)
-      }
-    }
-    loadOrgSecurity()
-  }, [orgId])
-
   // ── Handlers ──────────────────────────────────────────────────────────────
 
   const handleSaveProfile = async () => {
@@ -242,42 +220,6 @@ export default function SettingsPage() {
     }
   }
 
-  // ── Save customer privacy toggle (verified end-to-end) ────────────────────
-  const handleSaveHideCustomerInfo = async () => {
-    if (!orgId) {
-      toast.error('Organization not loaded — reload and try again')
-      return
-    }
-    setSavingHide(true)
-    try {
-      const { data, error } = await supabase
-        .from('organizations')
-        .update({ hide_customer_info: hideCustomerInfo })
-        .eq('id', orgId)
-        .select('id, hide_customer_info')
-        .maybeSingle()
-
-      if (error) throw error
-      if (!data) {
-        throw new Error('Update blocked by RLS — the organizations table has no UPDATE policy for your role.')
-      }
-      if (data.hide_customer_info !== hideCustomerInfo) {
-        throw new Error('Database did not persist the new value')
-      }
-
-      toast.success(
-        hideCustomerInfo
-          ? 'Phone numbers are now hidden on assigned jobs'
-          : 'Phone numbers are now visible on assigned jobs'
-      )
-    } catch (err) {
-      console.error('[privacy] save failed:', err)
-      toast.error(err instanceof Error ? err.message : 'Failed to save security settings')
-    } finally {
-      setSavingHide(false)
-    }
-  }
-
   const toggleService = (service: string) => {
     setSelectedServices(prev =>
       prev.includes(service) ? prev.filter(s => s !== service) : [...prev, service]
@@ -310,7 +252,7 @@ export default function SettingsPage() {
       )
     }
 
-    // ── PREFERENCES TAB (language + services + sidebar + privacy) ──────────
+    // ── PREFERENCES TAB ───────────────────────────────────────────────────
     if (tab === "preferences") {
       return (
         <div className="flex flex-col gap-6">
@@ -383,114 +325,66 @@ export default function SettingsPage() {
             </CardContent>
           </Card>
 
-          {/* ── Sidebar menu customization ─────────────────────────────────── */}
+          {/* Sidebar menu customization — compact chips */}
           <Card>
             <CardHeader className="pb-3">
               <CardTitle className="text-base flex items-center gap-2">
                 <PanelLeft className="size-4" />
                 Sidebar Menu
+                {hidden.length > 0 && (
+                  <span className="ml-auto rounded-full bg-muted px-2 py-0.5 text-[10px] font-medium text-muted-foreground">
+                    {hidden.length} hidden
+                  </span>
+                )}
               </CardTitle>
               <CardDescription className="text-xs">
-                Choose what appears in your sidebar. Changes apply instantly and are saved automatically.
+                Tap to show or hide. Locked items always stay visible.
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-3">
-              <div className="rounded-xl border border-border overflow-hidden divide-y divide-border">
+              <div className="flex flex-wrap gap-1.5">
                 {roleNavItems.map((item) => {
                   const locked = LOCKED_HREFS.has(item.href)
                   const visible = locked || !isHidden(item.href)
                   return (
-                    <div
+                    <button
                       key={item.href}
+                      type="button"
+                      disabled={locked}
+                      onClick={() => setVisible(item.href, !visible)}
+                      title={locked ? "Always shown" : visible ? "Tap to hide" : "Tap to show"}
                       className={cn(
-                        "flex items-center gap-3 px-3 py-2.5 transition-opacity",
-                        !visible && "opacity-55"
+                        "flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs transition-colors",
+                        visible
+                          ? "border-primary/30 bg-primary/10 text-foreground hover:bg-primary/15"
+                          : "border-border bg-muted/40 text-muted-foreground line-through hover:bg-muted",
+                        locked && "cursor-not-allowed opacity-60"
                       )}
                     >
-                      <item.icon className="size-4 text-muted-foreground shrink-0" />
-                      <div className="flex-1 min-w-0">
-                        <p className="text-sm font-medium text-foreground truncate">
-                          {item.title}
-                        </p>
-                        {locked && (
-                          <p className="text-[11px] text-muted-foreground mt-0.5 flex items-center gap-1">
-                            <Lock className="size-2.5" />
-                            Always shown
-                          </p>
-                        )}
-                      </div>
-                      <Switch
-                        checked={visible}
-                        disabled={locked}
-                        onCheckedChange={(v) => setVisible(item.href, v)}
-                        className="shrink-0"
-                      />
-                    </div>
+                      {locked
+                        ? <Lock className="size-3 shrink-0" />
+                        : <item.icon className="size-3 shrink-0" />}
+                      <span className="truncate max-w-[140px]">{item.title}</span>
+                    </button>
                   )
                 })}
               </div>
 
-              <div className="flex items-start justify-between gap-3">
-                <p className="text-xs text-muted-foreground leading-relaxed">
-                  Dashboard, Settings and Billing always stay visible. Hidden pages can still
-                  be opened by URL.
-                </p>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={reset}
-                  disabled={hidden.length === 0}
-                  className="shrink-0"
-                >
-                  <RotateCcw className="mr-2 size-3.5" />
-                  Reset
-                </Button>
-              </div>
-            </CardContent>
-          </Card>
-
-          {/* Customer Privacy */}
-          <Card>
-            <CardHeader className="pb-3">
-              <CardTitle className="text-base flex items-center gap-2">
-                <EyeOff className="size-4" />
-                Customer Privacy
-              </CardTitle>
-              <CardDescription className="text-xs">
-                Hide phone numbers on assigned jobs. Names, addresses and notes stay visible.
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-4">
-              <div className="flex items-start justify-between gap-4 rounded-lg border border-border p-3">
-                <div className="space-y-0.5">
-                  <p className="text-sm font-medium text-foreground">
-                    Hide phone numbers
-                  </p>
-                  <p className="text-xs text-muted-foreground leading-relaxed">
-                    Only the last 4 digits are shown. The Call button still dials the real number.
-                  </p>
-                </div>
-                <Switch
-                  checked={hideCustomerInfo}
-                  onCheckedChange={setHideCustomerInfo}
-                  className="mt-0.5 shrink-0"
-                />
-              </div>
-
-              <Button
-                onClick={handleSaveHideCustomerInfo}
-                disabled={savingHide}
-                size="sm"
-              >
-                {savingHide
-                  ? <Loader2 className="mr-2 size-3.5 animate-spin" />
-                  : <Save className="mr-2 size-3.5" />}
-                {savingHide ? 'Saving…' : 'Save'}
-              </Button>
-
-              <div className="flex items-start gap-2 text-xs text-muted-foreground">
-                <Shield className="size-3.5 mt-0.5 shrink-0" />
-                <span>Applies to every user, including admins.</span>
+              <div className="flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
+                <span className="flex items-center gap-1">
+                  <Lock className="size-2.5" />
+                  Dashboard, Settings & Billing are locked
+                </span>
+                {hidden.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={reset}
+                    className="flex items-center gap-1 rounded-md px-1.5 py-0.5 text-primary hover:bg-primary/10 transition-colors"
+                  >
+                    <RotateCcw className="size-2.5" />
+                    Reset
+                  </button>
+                )}
               </div>
             </CardContent>
           </Card>
