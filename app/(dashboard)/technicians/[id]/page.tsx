@@ -320,7 +320,7 @@ export default function TechnicianDetailPage() {
     return collections.filter((c) => c.collected_date.slice(0, 7) === monthFilter)
   }, [collections, monthFilter])
 
-  // ── Computed expense summary ────────────────────────────────────────────
+    // ── Computed expense summary ────────────────────────────────────────────
   const totalFundsGiven = useMemo(
     () => filteredFunds.reduce((sum, f) => sum + Number(f.amount), 0),
     [filteredFunds]
@@ -329,11 +329,14 @@ export default function TechnicianDetailPage() {
     () => filteredExpenses.reduce((sum, e) => sum + Number(e.amount), 0),
     [filteredExpenses]
   )
+  // Collections are tracked on their own card and are intentionally NOT
+  // folded into the balance. Net Balance reflects only the technician's
+  // float: funds given − expenses spent.
   const totalCollected = useMemo(
     () => filteredCollections.filter((c) => !c.received_at).reduce((sum, c) => sum + Number(c.amount), 0),
     [filteredCollections]
   )
-  const balance = totalFundsGiven + totalCollected - totalSpent
+  const balance = totalFundsGiven - totalSpent
 
   // ── Org ID loader ───────────────────────────────────────────────────────
   useEffect(() => {
