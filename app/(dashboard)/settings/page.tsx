@@ -14,6 +14,7 @@ import {
   Save, LogOut, Languages, Building2, SlidersHorizontal,
   User, ChevronRight, ChevronLeft, CheckCircle2, Loader2,
   AlertCircle, QrCode, Shield, EyeOff,
+  PanelLeft, Lock, RotateCcw,
 } from "lucide-react"
 import { toast } from "sonner"
 import { CompanyProfileSettings } from "./company-profile"
@@ -24,6 +25,8 @@ import {
 } from "@/lib/whatsapp-messages"
 import { cn } from "@/lib/utils"
 import { TechnicianAttendanceQr } from "@/components/technician-attendance-qr"
+import { getNavItemsForRole, LOCKED_HREFS } from "@/lib/sidebar-nav"
+import { useSidebarPrefs } from "@/lib/sidebar-prefs"
 
 const SERVICE_TYPES = [
   'AC', 'Lift', 'RO Water Purifier', 'CCTV',
@@ -52,7 +55,7 @@ const TABS: {
   {
     id: "preferences",
     label: "Preferences",
-    description: "Language, services & privacy",
+    description: "Language, services, sidebar & privacy",
     icon: <SlidersHorizontal className="size-5" />,
     iconBg: "bg-green-100 dark:bg-green-900/30",
     iconColor: "text-green-600 dark:text-green-400",
@@ -97,6 +100,10 @@ export default function SettingsPage() {
   // ── Customer privacy setting state ───────────────────────────────────────
   const [hideCustomerInfo, setHideCustomerInfo] = useState(false)
   const [savingHide, setSavingHide] = useState(false)
+
+  // ── Sidebar customization (per-user, saved instantly) ────────────────────
+  const { hidden, isHidden, setVisible, reset } = useSidebarPrefs(user?.id)
+  const roleNavItems = getNavItemsForRole(role)
 
   useEffect(() => {
     const isDesktop = window.innerWidth >= 768
@@ -303,7 +310,7 @@ export default function SettingsPage() {
       )
     }
 
-    // ── PREFERENCES TAB (now includes Customer Privacy) ────────────────────
+    // ── PREFERENCES TAB (language + services + sidebar + privacy) ──────────
     if (tab === "preferences") {
       return (
         <div className="flex flex-col gap-6">
@@ -376,7 +383,73 @@ export default function SettingsPage() {
             </CardContent>
           </Card>
 
-          {/* Customer Privacy (moved from Security) */}
+          {/* ── Sidebar menu customization ─────────────────────────────────── */}
+          <Card>
+            <CardHeader className="pb-3">
+              <CardTitle className="text-base flex items-center gap-2">
+                <PanelLeft className="size-4" />
+                Sidebar Menu
+              </CardTitle>
+              <CardDescription className="text-xs">
+                Choose what appears in your sidebar. Changes apply instantly and are saved automatically.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-3">
+              <div className="rounded-xl border border-border overflow-hidden divide-y divide-border">
+                {roleNavItems.map((item) => {
+                  const locked = LOCKED_HREFS.has(item.href)
+                  const visible = locked || !isHidden(item.href)
+                  return (
+                    <div
+                      key={item.href}
+                      className={cn(
+                        "flex items-center gap-3 px-3 py-2.5 transition-opacity",
+                        !visible && "opacity-55"
+                      )}
+                    >
+                      <item.icon className="size-4 text-muted-foreground shrink-0" />
+                      <div className="flex-1 min-w-0">
+                        <p className="text-sm font-medium text-foreground truncate">
+                          {item.title}
+                        </p>
+                        {locked && (
+                          <p className="text-[11px] text-muted-foreground mt-0.5 flex items-center gap-1">
+                            <Lock className="size-2.5" />
+                            Always shown
+                          </p>
+                        )}
+                      </div>
+                      <Switch
+                        checked={visible}
+                        disabled={locked}
+                        onCheckedChange={(v) => setVisible(item.href, v)}
+                        className="shrink-0"
+                      />
+                    </div>
+                  )
+                })}
+              </div>
+
+              <div className="flex items-start justify-between gap-3">
+                <p className="text-xs text-muted-foreground leading-relaxed">
+                  Dashboard, Settings and Billing always stay visible. Hidden pages can still
+                  be opened by URL.
+                </p>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={reset}
+                  disabled={hidden.length === 0}
+                  className="shrink-0"
+                >
+                  <RotateCcw className="mr-2 size-3.5" />
+                  Reset
+                </Button>
+              </div>
+            </CardContent>
+          </Card>
+
+          {/* Customer Privacy */}
           <Card>
             <CardHeader className="pb-3">
               <CardTitle className="text-base flex items-center gap-2">
