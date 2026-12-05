@@ -239,7 +239,12 @@ export default function TechnicianDetailPage() {
   const [loadingExpenses, setLoadingExpenses] = useState(false)
 
   // ── Month filter ────────────────────────────────────────────────────────
-  const [monthFilter, setMonthFilter] = useState<string>('all')
+  // Default to the current month so users see this month's data by default.
+  // They can still switch to "All Time" or pick a past month from the filter.
+  const [monthFilter, setMonthFilter] = useState<string>(() => {
+    const now = new Date()
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`
+  })
 
   // Give Funds dialog
   const [fundDialogOpen, setFundDialogOpen] = useState(false)
@@ -290,6 +295,10 @@ export default function TechnicianDetailPage() {
 
   const availableMonths = useMemo(() => {
     const months = new Set<string>()
+    // Always include the current month so the default selection
+    // renders a label even when no transactions exist yet this month.
+    const now = new Date()
+    months.add(`${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`)
     funds.forEach((f) => { if (f.given_at) months.add(f.given_at.slice(0, 7)) })
     expenses.forEach((e) => { if (e.expense_date) months.add(e.expense_date.slice(0, 7)) })
     collections.forEach((c) => { if (c.collected_date) months.add(c.collected_date.slice(0, 7)) })
@@ -1252,6 +1261,16 @@ export default function TechnicianDetailPage() {
   const formatCurrency = (amount: number) =>
     new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 }).format(amount)
 
+  // A pending job is overdue when its due_date is strictly before today (local time).
+  // due_date is expected to be YYYY-MM-DD; slicing to 10 chars makes string
+  // comparison safe even if a full timestamp leaks in.
+  const isJobOverdue = (dueDate: string | null | undefined) => {
+    if (!dueDate) return false
+    const now = new Date()
+    const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
+    return dueDate.slice(0, 10) < todayStr
+  }
+
   const filteredHistory = useMemo(() => {
     if (!historyDateFilter) return jobHistory
     return jobHistory.filter((item) => item.completedDate === historyDateFilter)
@@ -1974,13 +1993,23 @@ export default function TechnicianDetailPage() {
                       <TableRow key={job.id}>
                         <TableCell className="font-medium">{job.title}</TableCell>
                         <TableCell>{job.assigned_date}</TableCell>
-                        <TableCell>{job.due_date || '—'}</TableCell>
+                        <TableCell>
+                          {job.due_date ? (
+                            <span className={isJobOverdue(job.due_date) ? 'text-red-600 font-medium' : ''}>
+                              {job.due_date}
+                            </span>
+                          ) : '—'}
+                        </TableCell>
                         <TableCell>{job.customerName || '—'}</TableCell>
                         <TableCell>
                           <span className="text-sm text-muted-foreground line-clamp-2">{job.notes || '—'}</span>
                         </TableCell>
                         <TableCell>
-                          <Badge className="bg-blue-100 text-blue-800 border-blue-200">Pending</Badge>
+                          {isJobOverdue(job.due_date) ? (
+                            <Badge className="bg-red-100 text-red-800 border-red-200">Overdue</Badge>
+                          ) : (
+                            <Badge className="bg-blue-100 text-blue-800 border-blue-200">Pending</Badge>
+                          )}
                         </TableCell>
                         <TableCell>
                           <div className="flex items-center gap-2">
@@ -2018,7 +2047,10 @@ export default function TechnicianDetailPage() {
                 Assigned Jobs
               </h2>
               <p className="text-xs text-muted-foreground mt-0.5">
-                {assignedJobs.length} job{assignedJobs.length !== 1 ? 's' : ''} pending
+                {assignedJobs.length} job{assignedJobs.length !== 1 ? 's' : ''} assigned
+                {assignedJobs.filter((j) => isJobOverdue(j.due_date)).length > 0 && (
+                  <> · <span className="text-red-600 font-medium">{assignedJobs.filter((j) => isJobOverdue(j.due_date)).length} overdue</span></>
+                )}
               </p>
             </div>
             {role !== 'technician' && (
@@ -2045,13 +2077,17 @@ export default function TechnicianDetailPage() {
                         <CardDescription className="mt-0.5 truncate text-xs">{job.customerName || 'No customer'}</CardDescription>
                       </div>
                     </div>
-                    <Badge className="shrink-0 bg-blue-100 text-blue-800 border-blue-200">Pending</Badge>
+                    {isJobOverdue(job.due_date) ? (
+                      <Badge className="shrink-0 bg-red-100 text-red-800 border-red-200">Overdue</Badge>
+                    ) : (
+                      <Badge className="shrink-0 bg-blue-100 text-blue-800 border-blue-200">Pending</Badge>
+                    )}
                   </div>
                 </CardHeader>
                 <CardContent className="space-y-3">
                   <div className="grid grid-cols-2 gap-x-4 gap-y-2.5">
                     <div><p className="text-xs text-muted-foreground">Assigned Date</p><p className="text-sm font-medium">{job.assigned_date}</p></div>
-                    <div><p className="text-xs text-muted-foreground">Due Date</p><p className="text-sm font-medium">{job.due_date || '—'}</p></div>
+                    <div><p className="text-xs text-muted-foreground">Due Date</p><p className={`text-sm font-medium ${isJobOverdue(job.due_date) ? 'text-red-600' : ''}`}>{job.due_date || '—'}</p></div>
                     <div className="col-span-2"><p className="text-xs text-muted-foreground">Notes</p><p className="text-sm font-medium line-clamp-2">{job.notes || '—'}</p></div>
                   </div>
                   <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-2">
