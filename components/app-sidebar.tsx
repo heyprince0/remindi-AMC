@@ -3,26 +3,7 @@
 import { useState, useEffect } from "react"
 import Link from "next/link"
 import { usePathname, useRouter } from "next/navigation"
-import {
-  LayoutDashboard,
-  FileText,
-  Users,
-  Wrench,
-  Bell,
-  History,
-  BarChart3,
-  Settings,
-  FileCheck,
-  Receipt,
-  UsersRound,
-  LogOut,
-  CreditCard,
-  UserCircle,
-  Package,
-  ClipboardList,
-  Wallet,
-  ListTodo,
-} from "lucide-react"
+import { LogOut, UserCircle, Download } from "lucide-react"
 import {
   Sidebar,
   SidebarContent,
@@ -37,38 +18,9 @@ import {
 import { supabase, signOut } from "@/lib/supabase"
 import { useAuth } from "@/lib/auth-context"
 import { toast } from "sonner"
-import { Download } from "lucide-react"
 import { usePwaInstall } from "@/hooks/use-pwa-install"
-
-const memberNavItems = [
-  { title: "Dashboard", icon: LayoutDashboard, href: "/" },
-  { title: "Customers", icon: Users, href: "/customers" },
-  { title: "Contracts", icon: FileText, href: "/contracts" },
-  { title: "Quotations", icon: FileCheck, href: "/quotations" },
-  { title: "Invoices", icon: Receipt, href: "/invoices" },
-  { title: "Delivery Challans", icon: FileText, href: "/delivery-challans" },
-  { title: "Work Reports", icon: ClipboardList, href: "/daily-work-reports" },
-  { title: "My Tasks", icon: ListTodo, href: "/my-tasks" },
-  { title: "Technicians", icon: Wrench, href: "/technicians" },
-  // Attendance removed from sidebar — owners/managers reach it from the Technicians page.
-  { title: "Inventory", icon: Package, href: "/stocks" },
-  { title: "Service Alerts", icon: Bell, href: "/alerts" },
-  { title: "Service History", icon: History, href: "/history" },
-  { title: "Reports", icon: BarChart3, href: "/reports" },
-]
-
-const adminOnlyNavItems = [
-  { title: "Settings", icon: Settings, href: "/settings" },
-  { title: "Team", icon: UsersRound, href: "/team" },
-  { title: "Billing & Subscription", icon: CreditCard, href: "/billing" },
-]
-
-// ── Technician nav: personal service alerts + personal expenses + work reports ─
-const technicianNavItems = [
-  { title: "Work Reports", icon: ClipboardList, href: "/daily-work-reports" },
-  { title: "My Services", icon: Bell, href: "/technician-alerts" },
-  { title: "My Expenses", icon: Wallet, href: "/technician-expenses" },
-]
+import { getNavItemsForRole } from "@/lib/sidebar-nav"
+import { useSidebarPrefs } from "@/lib/sidebar-prefs"
 
 type CachedProfile = {
   companyName: string
@@ -101,6 +53,9 @@ export function AppSidebar() {
   const router = useRouter()
   const { user, role, loading } = useAuth()
   const { isInstallable, isInstalled, installApp } = usePwaInstall()
+
+  // ── Per-user sidebar visibility prefs ────────────────────────────────────
+  const { isHidden } = useSidebarPrefs(user?.id)
 
   const [companyName, setCompanyName] = useState(
     () => getCachedProfile(user?.id)?.companyName || "Remindi"
@@ -175,14 +130,10 @@ export function AppSidebar() {
     }
   }
 
-  let navItems
-  if (role === 'admin') {
-    navItems = [...memberNavItems, ...adminOnlyNavItems]
-  } else if (role === 'technician') {
-    navItems = technicianNavItems
-  } else {
-    navItems = memberNavItems
-  }
+  // Role-based items, minus anything the user hid in Settings → Preferences.
+  // Dashboard, Settings and Billing are protected inside useSidebarPrefs
+  // (LOCKED_HREFS) and can never be filtered out.
+  const navItems = getNavItemsForRole(role).filter((item) => !isHidden(item.href))
 
   const handleLogout = async () => {
     try {
@@ -240,7 +191,7 @@ export function AppSidebar() {
                     tooltip={item.title}
                   >
                     <Link href={item.href}>
-                      <item.icon className={`size-4 ${'className' in item ? (item as any).className : ''}`} />
+                      <item.icon className="size-4" />
                       <span>{item.title}</span>
                     </Link>
                   </SidebarMenuButton>
