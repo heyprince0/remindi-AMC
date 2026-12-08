@@ -73,6 +73,7 @@ export const calculateNextServiceDate = (
   const d = String(date.getDate()).padStart(2, '0')
   return `${y}-${m}-${d}`
 }
+
 export const formatServiceFrequency = (frequencyDays: number): string => {
   if (frequencyDays >= 30 && frequencyDays % 30 === 0) {
     const months = frequencyDays / 30
@@ -88,44 +89,69 @@ export const formatServiceFrequency = (frequencyDays: number): string => {
 export type Customer = {
   id: string
   user_id: string
+  org_id: string
   name: string
   phone: string
+  alternate_phone?: string | null
+  email?: string | null
   address: string
+  district?: string | null
+  state?: string | null
+  pin_code?: string | null
+  brand?: string | null
+  machine_name?: string | null
+  notes?: string | null
   created_at: string
 }
 
 export type Contract = {
   id: string
   user_id: string
+  org_id: string
   customer_id: string
   contract_name: string
+  contract_type?: string | null
   frequency_days: number
   start_date: string
   next_service_date: string
+  end_date?: string | null
+  duration_years?: number | null
   status: string
-  notes: string
-  contracts_price: number | null
+  notes?: string | null
+  location?: string | null
+  icr_no?: string | null
+  contracts_price?: number | null
+  payment_frequency_months?: number | null
+  payment_installment_amount?: number | null
+  technician_id?: string | null
+  assigned_technician_id?: string | null
   created_at: string
 }
 
 export type Technician = {
   id: string
   user_id: string
+  org_id: string
   name: string
-  phone: string
-  specialization: string
-  status: string
+  phone?: string | null
+  email?: string | null
+  specialization?: string | null
+  status?: string | null
   created_at: string
 }
 
 export type ServiceHistory = {
   id: string
+  org_id: string
   contract_id: string
-  technician_id: string
+  technician_id?: string | null
   service_date: string
   status: string
-  notes: string
-  price: number | null
+  notes?: string | null
+  price?: number | null
+  photo_url?: string | null
+  items_used?: Array<{ name: string; qty: number; price?: number }> | null
+  customer_signature_url?: string | null
   created_at: string
 }
 
@@ -136,6 +162,7 @@ export type Profile = {
   phone: string | null
   city: string | null
   service_types: string[] | null
+  whatsapp_language?: string | null
 }
 
 export const getDaysUntilService = (nextServiceDate: string): number => {
@@ -203,6 +230,7 @@ export type Quotation = {
 export type CompanyProfile = {
   id: string
   user_id: string
+  org_id?: string
   company_name: string | null
   tagline: string | null
   email: string | null
@@ -268,7 +296,7 @@ export type Membership = {
   id: string
   org_id: string
   user_id: string
-  role: 'admin' | 'member'
+  role: 'admin' | 'member' | 'technician'
   joined_at: string
 }
 
@@ -285,9 +313,34 @@ export type Invite = {
   accepted_at: string | null
 }
 
-// TODO: Add org-scoped queries for memberships and invites
-// Example: const getMembersForOrg = async (orgId: string) => { ... filter by org_id ... }
-// Example: const getInvitesForOrg = async (orgId: string) => { ... filter by org_id ... }
+export type DeliveryChallanItem = {
+  sr_no: number
+  particulars: string
+  hsn_sac: string
+  qty: number
+  unit: string
+}
 
-export type DeliveryChallanItem = { sr_no: number; particulars: string; hsn_sac: string; qty: number; unit: string }
-export type DeliveryChallan = { id: string; user_id: string; org_id: string; challan_no: string; slip_no: string; challan_date: string; customer_id?: string | null; customer_name: string; customer_address: string | null; subject: string | null; body_text: string | null; items: DeliveryChallanItem[]; vehicle_no: string | null; transport_mode: string | null; eway_bill_no: string | null; driver_name: string | null; notes: string | null; status: string; deleted_at: string | null; created_at: string; updated_at: string }
+export type DeliveryChallan = {
+  id: string
+  user_id: string
+  org_id: string
+  challan_no: string
+  slip_no: string
+  challan_date: string
+  customer_id?: string | null
+  customer_name: string
+  customer_address: string | null
+  subject: string | null
+  body_text: string | null
+  items: DeliveryChallanItem[]
+  vehicle_no: string | null
+  transport_mode: string | null
+  eway_bill_no: string | null
+  driver_name: string | null
+  notes: string | null
+  status: string
+  deleted_at: string | null
+  created_at: string
+  updated_at: string
+}
