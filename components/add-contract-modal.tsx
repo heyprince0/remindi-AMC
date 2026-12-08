@@ -334,6 +334,26 @@ export function AddContractModal({
         payment_installment_amount: formData.paymentInstallmentAmount ? parseFloat(formData.paymentInstallmentAmount) : null,
       }
 
+      // ── Generate ICR No. for NEW contracts only (not for edits) ─────────────
+      let icr_no: string | undefined
+      if (!editingContract) {
+        const { data: existingIcrs } = await supabase
+          .from('contracts')
+          .select('icr_no')
+          .eq('org_id', orgId)
+          .not('icr_no', 'is', null)
+        let maxNum = 0
+        for (const row of (existingIcrs || [])) {
+          const match = String((row as any).icr_no ?? '').match(/(\d+)$/)
+          if (match) {
+            const n = parseInt(match[1], 10)
+            if (n > maxNum) maxNum = n
+          }
+        }
+        icr_no = `ICR-${String(maxNum + 1).padStart(4, '0')}`
+      }
+      // ────────────────────────────────────────────────────────────────────────
+
       if (contractMode === 'new') {
         const contractData = {
           user_id: userId,
@@ -350,6 +370,7 @@ export function AddContractModal({
           org_id: orgId,
           contract_type: 'new',
           ...paymentFields,
+          ...(icr_no !== undefined ? { icr_no } : {}),
         }
 
         if (editingContract) {
@@ -390,6 +411,7 @@ export function AddContractModal({
           org_id: orgId,
           contract_type: 'old',
           ...paymentFields,
+          ...(icr_no !== undefined ? { icr_no } : {}),
         }
 
         let contractId: string
