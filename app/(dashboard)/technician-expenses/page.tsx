@@ -85,8 +85,12 @@ function TechnicianExpensesContent() {
   const [expenses, setExpenses] = useState<TechnicianExpense[]>([])
   const [loadingExpenses, setLoadingExpenses] = useState(false)
 
-  // Month filter
-  const [monthFilter, setMonthFilter] = useState<string>('all')
+  // Month filter — default to current month. Users can switch to "All Time"
+  // or pick a past month from the Period dropdown.
+  const [monthFilter, setMonthFilter] = useState<string>(() => {
+    const now = new Date()
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`
+  })
 
   // Dialogs
   const [fundDialogOpen, setFundDialogOpen] = useState(false)
@@ -131,6 +135,10 @@ function TechnicianExpensesContent() {
 
   const availableMonths = useMemo(() => {
     const months = new Set<string>()
+    // Always include the current month so the default selection
+    // renders a label even when no transactions exist yet this month.
+    const now = new Date()
+    months.add(`${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`)
     funds.forEach((f) => { if (f.given_at) months.add(f.given_at.slice(0, 7)) })
     expenses.forEach((e) => { if (e.expense_date) months.add(e.expense_date.slice(0, 7)) })
     collections.forEach((c) => { if (c.collected_date) months.add(c.collected_date.slice(0, 7)) })
@@ -160,12 +168,14 @@ function TechnicianExpensesContent() {
     () => filteredExpenses.reduce((sum, e) => sum + Number(e.amount), 0),
     [filteredExpenses]
   )
-  // Only unreceived collections count — once owner marks received, it's settled
+  // Collections are tracked on their own card and are intentionally NOT
+  // folded into the balance. Net Balance reflects only the technician's
+  // float: funds given − expenses spent.
   const totalCollected = useMemo(
     () => filteredCollections.filter((c) => !c.received_at).reduce((sum, c) => sum + Number(c.amount), 0),
     [filteredCollections]
   )
-  const balance = totalFundsGiven + totalCollected - totalSpent
+  const balance = totalFundsGiven - totalSpent
 
   // ── Load org ───────────────────────────────────────────────────────────
   useEffect(() => {
@@ -256,7 +266,7 @@ function TechnicianExpensesContent() {
 
         if (techErr) throw techErr
         setTechnician(techData as Technician)
-        setMonthFilter('all')
+        // Keep the current month selection — do not force-reset to "all".
         await loadExpenses(effectiveTechnicianId)
       } catch (err) {
         console.error('Error loading technician:', err)
@@ -774,7 +784,9 @@ function TechnicianExpensesContent() {
               {formatCurrency(Math.abs(balance))}
             </p>
             <p className={`text-xs mt-0.5 ${balance >= 0 ? 'text-green-600/70 dark:text-green-500' : 'text-orange-600/70 dark:text-orange-500'}`}>
-              {balance >= 0 ? 'With you' : 'Overspent'}
+              {balance >= 0
+                ? (isTechnician ? 'With you' : 'With technician')
+                : 'Overspent'}
             </p>
           </CardContent>
         </Card>

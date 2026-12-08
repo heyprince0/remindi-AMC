@@ -18,7 +18,7 @@ import {
 } from "@/components/ui/select"
 import { supabase, type QuotationItem } from "@/lib/supabase"
 import { useAuth } from "@/lib/auth-context"
-import { Plus, Trash2, Save, ArrowLeft, Loader2, Percent, Search, X , PackageOpen } from "lucide-react"
+import { Plus, Trash2, Save, ArrowLeft, Loader2, Percent, Search, X, PackageOpen } from "lucide-react"
 import { toast } from "sonner"
 import Link from "next/link"
 
@@ -39,20 +39,19 @@ const UNIT_OPTIONS = [
   "Pack", "Roll", "Hour (hr)", "Day", "Job", "Visit"
 ]
 
-
 // ─── ItemDescriptionInput ────────────────────────────────────────────────────
-// Replaces ProductAutocompleteInput.
-// Suggestions come from two sources:
+// Same logic as the quotations page.
+// Sources:
 //   1. DB: distinct item names from technician_jobs.items_used (completed jobs)
 //   2. Session: description values already typed in other rows on this form
-// Prefix matches rank above substring matches — same logic as technician page.
+// Prefix matches rank above substring matches.
 
 interface ItemDescriptionInputProps {
   id: string
   value: string
   onChange: (val: string) => void
-  allItemNames: string[]        // loaded from DB via loadItemSuggestions
-  sessionDescriptions: string[] // other rows in the current form
+  allItemNames: string[]
+  sessionDescriptions: string[]
 }
 
 function ItemDescriptionInput({
@@ -79,7 +78,6 @@ function ItemDescriptionInput({
     return () => document.removeEventListener("mousedown", handler)
   }, [])
 
-  // Merge DB history + session rows, dedupe case-insensitively, rank prefix > substring
   const suggestions = useMemo(() => {
     const seen = new Map<string, string>()
     sessionDescriptions.forEach((d) => {
@@ -143,7 +141,12 @@ function ItemDescriptionInput({
   )
 }
 
-// ─── CustomerAutocomplete ─────────────────────────────────────────────────────
+// ─── CustomerAutocomplete (quotations-style: live debounced search) ──────────
+// Matches the quotations page behaviour exactly:
+//   - Live ilike query against `customers` on every keystroke (220 ms debounce)
+//   - Selects only id, name, phone, address (same columns as quotations page)
+//   - Dropdown opens only when there are real results
+//   - No preloaded list, no merge, no empty dropdown on focus
 
 interface CustomerAutocompleteProps {
   value: string
@@ -168,6 +171,7 @@ function CustomerAutocomplete({
   const containerRef = useRef<HTMLDivElement>(null)
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
+  // Close dropdown when clicking outside
   useEffect(() => {
     const handler = (e: MouseEvent) => {
       if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
@@ -337,26 +341,7 @@ export default function NewInvoicePage() {
     if (!currentOrgId) return
 
     const lookup = async () => {
-      // 1. Check invoices first
-      const { data: prevInvoices } = await supabase
-        .from("invoices")
-        .select("client_district, client_state, client_pin_code")
-        .eq("org_id", currentOrgId)
-        .eq("client_name", name)
-        .order("created_at", { ascending: false })
-        .limit(5)
-
-      const fromInvoice = prevInvoices?.find(
-        (i) => i.client_district || i.client_state || i.client_pin_code
-      )
-      if (fromInvoice) {
-        setCustomerDistrict(fromInvoice.client_district ?? "")
-        setCustomerState(fromInvoice.client_state ?? "")
-        setCustomerPinCode(fromInvoice.client_pin_code ?? "")
-        return
-      }
-
-      // 2. Fall back to quotations
+      // 1. Check quotations first
       const { data: prevQuotes } = await supabase
         .from("quotations")
         .select("client_district, client_state, client_pin_code")
@@ -372,6 +357,25 @@ export default function NewInvoicePage() {
         setCustomerDistrict(fromQuote.client_district ?? "")
         setCustomerState(fromQuote.client_state ?? "")
         setCustomerPinCode(fromQuote.client_pin_code ?? "")
+        return
+      }
+
+      // 2. Fall back to invoices
+      const { data: prevInvoices } = await supabase
+        .from("invoices")
+        .select("client_district, client_state, client_pin_code")
+        .eq("org_id", currentOrgId)
+        .eq("client_name", name)
+        .order("created_at", { ascending: false })
+        .limit(5)
+
+      const fromInvoice = prevInvoices?.find(
+        (i) => i.client_district || i.client_state || i.client_pin_code
+      )
+      if (fromInvoice) {
+        setCustomerDistrict(fromInvoice.client_district ?? "")
+        setCustomerState(fromInvoice.client_state ?? "")
+        setCustomerPinCode(fromInvoice.client_pin_code ?? "")
       }
     }
 
@@ -412,118 +416,7 @@ export default function NewInvoicePage() {
     setInvoiceDate(new Date().toISOString().split("T")[0])
   }, [])
 
-  // ── autofill handler ──────────────────────────────────────────────────────
-  const handleCustomerSelect = async (customer: CustomerRecord) => {
-    setSelectedCustomerId(customer.id)
-    setCustomerName(customer.name)
-    setCustomerAddress(customer.address ?? "")
-    setCustomerDistrict("")
-    setCustomerState("")
-    setCustomerPinCode("")
-
-    if (!currentOrgId) return
-
-    // 1. Check invoices first (most recent 5, pick first with any location data)
-    const { data: prevInvoices } = await supabase
-      .from("invoices")
-      .select("client_district, client_state, client_pin_code")
-      .eq("org_id", currentOrgId)
-      .eq("client_name", customer.name)
-      .order("created_at", { ascending: false })
-      .limit(5)
-
-    const fromInvoice = prevInvoices?.find(
-      (i) => i.client_district || i.client_state || i.client_pin_code
-    )
-
-    if (fromInvoice) {
-      setCustomerDistrict(fromInvoice.client_district ?? "")
-      setCustomerState(fromInvoice.client_state ?? "")
-      setCustomerPinCode(fromInvoice.client_pin_code ?? "")
-      return
-    }
-
-    // 2. Fall back to quotations if no invoice had location data
-    const { data: prevQuotes } = await supabase
-      .from("quotations")
-      .select("client_district, client_state, client_pin_code")
-      .eq("org_id", currentOrgId)
-      .eq("client_name", customer.name)
-      .order("created_at", { ascending: false })
-      .limit(5)
-
-    const fromQuote = prevQuotes?.find(
-      (q) => q.client_district || q.client_state || q.client_pin_code
-    )
-
-    if (fromQuote) {
-      setCustomerDistrict(fromQuote.client_district ?? "")
-      setCustomerState(fromQuote.client_state ?? "")
-      setCustomerPinCode(fromQuote.client_pin_code ?? "")
-    }
-  }
-
-  const handleCustomerClear = () => {
-    setSelectedCustomerId(null)
-    setCustomerName("")
-    setCustomerAddress("")
-    setCustomerDistrict("")
-    setCustomerState("")
-    setCustomerPinCode("")
-  }
-
-  // ── totals ────────────────────────────────────────────────────────────────
-  const subtotal = items.reduce((sum, item) => sum + item.amount, 0)
-  const discountAmount = Math.min(
-    subtotal,
-    Math.max(0, discountType === "percentage"
-      ? subtotal * (Number(discountValue) || 0) / 100
-      : Number(discountValue) || 0)
-  )
-  const discountedSubtotal = subtotal - discountAmount
-  const gstAmount = includeGst ? Math.round(discountedSubtotal * (Number(gstRate ?? 18) / 100)) : 0
-  const total = discountedSubtotal + gstAmount
-
-  // ── item helpers ──────────────────────────────────────────────────────────
-  const handleAddItem = () => {
-    const newId = String(Math.max(...items.map(i => parseInt(i.id) || 0), 0) + 1)
-    setItems([...items, { id: newId, description: "", quantity: 1, unit: "Nos.", unit_price: 0, amount: 0 }])
-  }
-
-  const handleRemoveItem = (id: string) => {
-    if (items.length > 1) setItems(items.filter(item => item.id !== id))
-    else toast.error("You must have at least one item")
-  }
-
-  const handleItemChange = (id: string, field: string, value: any) => {
-    setItems(items.map(item => {
-      if (item.id !== id) return item
-      const updated = { ...item, [field]: value }
-      if (field === "quantity" || field === "unit_price") {
-        updated.amount = (updated.quantity || 0) * (updated.unit_price || 0)
-      }
-      return updated
-    }))
-  }
-
-  const handleProductSelect = (
-    itemId: string,
-    product: { description: string; unit: string; unit_price: number }
-  ) => {
-    setItems(prev => prev.map(item => {
-      if (item.id !== itemId) return item
-      return {
-        ...item,
-        description: product.description,
-        unit: product.unit,
-        unit_price: product.unit_price,
-        amount: (item.quantity || 1) * product.unit_price,
-      }
-    }))
-  }
-
-
-  // ── Item suggestions — same system as technician page ───────────────────
+  // ── Item suggestions — same system as quotations page ────────────────────
   // Reads distinct item names from technician_jobs.items_used (JSONB) across
   // all completed jobs in the org. Also merges descriptions already typed in
   // other rows of this form (session-based). See ItemDescriptionInput above.
@@ -576,6 +469,104 @@ export default function NewInvoicePage() {
   useEffect(() => {
     if (currentOrgId) loadItemSuggestions()
   }, [currentOrgId, loadItemSuggestions])
+
+  // ── autofill handler ──────────────────────────────────────────────────────
+  // Fills address from the customers table, then looks up district / state /
+  // pin_code from the most recent quotation or invoice for that customer name.
+  // Same lookup order as the quotations page: quotations first, then invoices.
+  const handleCustomerSelect = async (customer: CustomerRecord) => {
+    setSelectedCustomerId(customer.id)
+    setCustomerName(customer.name)
+    setCustomerAddress(customer.address ?? "")
+    // Reset location fields while we fetch
+    setCustomerDistrict("")
+    setCustomerState("")
+    setCustomerPinCode("")
+
+    if (!currentOrgId) return
+
+    // 1. Check quotations first (most recent 5, pick first with any location data)
+    const { data: prevQuotes } = await supabase
+      .from("quotations")
+      .select("client_district, client_state, client_pin_code")
+      .eq("org_id", currentOrgId)
+      .eq("client_name", customer.name)
+      .order("created_at", { ascending: false })
+      .limit(5)
+
+    const fromQuote = prevQuotes?.find(
+      (q) => q.client_district || q.client_state || q.client_pin_code
+    )
+
+    if (fromQuote) {
+      setCustomerDistrict(fromQuote.client_district ?? "")
+      setCustomerState(fromQuote.client_state ?? "")
+      setCustomerPinCode(fromQuote.client_pin_code ?? "")
+      return
+    }
+
+    // 2. Fall back to invoices if no quotation had location data
+    const { data: prevInvoices } = await supabase
+      .from("invoices")
+      .select("client_district, client_state, client_pin_code")
+      .eq("org_id", currentOrgId)
+      .eq("client_name", customer.name)
+      .order("created_at", { ascending: false })
+      .limit(5)
+
+    const fromInvoice = prevInvoices?.find(
+      (i) => i.client_district || i.client_state || i.client_pin_code
+    )
+
+    if (fromInvoice) {
+      setCustomerDistrict(fromInvoice.client_district ?? "")
+      setCustomerState(fromInvoice.client_state ?? "")
+      setCustomerPinCode(fromInvoice.client_pin_code ?? "")
+    }
+  }
+
+  const handleCustomerClear = () => {
+    setSelectedCustomerId(null)
+    setCustomerName("")
+    setCustomerAddress("")
+    setCustomerDistrict("")
+    setCustomerState("")
+    setCustomerPinCode("")
+  }
+
+  // ── totals ────────────────────────────────────────────────────────────────
+  const subtotal = items.reduce((sum, item) => sum + item.amount, 0)
+  const discountAmount = Math.min(
+    subtotal,
+    Math.max(0, discountType === "percentage"
+      ? subtotal * (Number(discountValue) || 0) / 100
+      : Number(discountValue) || 0)
+  )
+  const discountedSubtotal = subtotal - discountAmount
+  const gstAmount = includeGst ? Math.round(discountedSubtotal * (Number(gstRate ?? 18) / 100)) : 0
+  const total = discountedSubtotal + gstAmount
+
+  // ── item helpers ──────────────────────────────────────────────────────────
+  const handleAddItem = () => {
+    const newId = String(Math.max(...items.map(i => parseInt(i.id) || 0), 0) + 1)
+    setItems([...items, { id: newId, description: "", quantity: 1, unit: "Nos.", unit_price: 0, amount: 0 }])
+  }
+
+  const handleRemoveItem = (id: string) => {
+    if (items.length > 1) setItems(items.filter(item => item.id !== id))
+    else toast.error("You must have at least one item")
+  }
+
+  const handleItemChange = (id: string, field: string, value: any) => {
+    setItems(items.map(item => {
+      if (item.id !== id) return item
+      const updated = { ...item, [field]: value }
+      if (field === "quantity" || field === "unit_price") {
+        updated.amount = (updated.quantity || 0) * (updated.unit_price || 0)
+      }
+      return updated
+    }))
+  }
 
   // ── save ──────────────────────────────────────────────────────────────────
   const handleSave = async () => {
