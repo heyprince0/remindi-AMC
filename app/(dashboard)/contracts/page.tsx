@@ -98,6 +98,24 @@ function sortByIcrNo(a: ContractDisplay, b: ContractDisplay): number {
   return extract(a.icr_no) - extract(b.icr_no)
 }
 
+// ── Auto-generate the next ICR number for this org ────────────────────────────
+async function generateNextIcrNo(orgId: string): Promise<string> {
+  const { data } = await supabase
+    .from('contracts')
+    .select('icr_no')
+    .eq('org_id', orgId)
+    .not('icr_no', 'is', null)
+  let maxNum = 0
+  for (const row of (data || [])) {
+    const match = String((row as any).icr_no ?? '').match(/(\d+)$/)
+    if (match) {
+      const n = parseInt(match[1], 10)
+      if (n > maxNum) maxNum = n
+    }
+  }
+  return `ICR-${String(maxNum + 1).padStart(4, '0')}`
+}
+
 // ── Contract import: column alias map ─────────────────────────────────────────
 const CONTRACT_COLUMN_ALIASES: Record<string, string> = {
   customer_phone: "customer_phone",
@@ -698,6 +716,7 @@ export default function ContractsPage() {
       contract_type: string
       org_id: string
       user_id: string | undefined
+      icr_no: string
     }
 
     const validRows: ParsedContract[] = []
@@ -792,9 +811,28 @@ export default function ContractsPage() {
       return
     }
 
+    // ── Generate sequential ICR numbers from current max ─────────────────────
+    let maxIcrNum = 0
+    const { data: existingIcrs } = await supabase
+      .from('contracts')
+      .select('icr_no')
+      .eq('org_id', currentOrgId)
+      .not('icr_no', 'is', null)
+    for (const row of (existingIcrs || [])) {
+      const match = String((row as any).icr_no ?? '').match(/(\d+)$/)
+      if (match) {
+        const n = parseInt(match[1], 10)
+        if (n > maxIcrNum) maxIcrNum = n
+      }
+    }
+    const rowsWithIcr = validRows.map((row, i) => ({
+      ...row,
+      icr_no: `ICR-${String(maxIcrNum + 1 + i).padStart(4, '0')}`,
+    }))
+
     setImporting(true)
     try {
-      const { error } = await supabase.from("contracts").insert(validRows)
+      const { error } = await supabase.from("contracts").insert(rowsWithIcr)
       if (error) throw error
 
       setLoading(true)
@@ -1121,7 +1159,7 @@ export default function ContractsPage() {
                 <Table>
                   <TableHeader>
                     <TableRow>
-                      {/* ❌ ICR No. column removed (logic still intact) */}
+                      <TableHead className="w-[90px]">ICR No.</TableHead>
                       <TableHead>Customer</TableHead>
                       <TableHead>Contract Name</TableHead>
                       <TableHead>Frequency</TableHead>
@@ -1143,7 +1181,9 @@ export default function ContractsPage() {
                           className="cursor-pointer hover:bg-muted/50 transition-colors"
                           onClick={() => router.push(`/contracts/${contract.id}`)}
                         >
-                          {/* ❌ ICR No. cell removed */}
+                          <TableCell className="text-xs font-mono text-muted-foreground">
+                            {contract.icr_no || '—'}
+                          </TableCell>
                           <TableCell className="font-medium">{contract.customerName}</TableCell>
                           <TableCell>{contract.contract_name}</TableCell>
                           <TableCell>{frequencyLabel}</TableCell>
@@ -1332,7 +1372,11 @@ export default function ContractsPage() {
                               <p className="text-sm font-semibold leading-tight break-words text-foreground">
                                 {contract.customerName}
                               </p>
-                              {/* ❌ ICR badge removed (logic still intact) */}
+                              {contract.icr_no && (
+                                <span className="text-[10px] font-mono text-muted-foreground bg-muted px-1.5 py-0.5 rounded">
+                                  {contract.icr_no}
+                                </span>
+                              )}
                             </div>
                             <p className="text-xs text-muted-foreground break-words mt-0.5">
                               {contract.contract_name}
