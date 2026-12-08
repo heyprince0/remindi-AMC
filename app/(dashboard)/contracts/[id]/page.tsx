@@ -836,8 +836,14 @@ export default function ContractDetailPage() {
               <h1 className="text-xl md:text-2xl font-bold text-foreground leading-tight truncate">
                 {contract.contract_name}
               </h1>
-              <div className="flex items-center gap-2 mt-1">
+              <div className="flex items-center gap-2 mt-1 flex-wrap">
                 <p className="text-sm text-muted-foreground truncate">{contract.customerName}</p>
+                {contract.icr_no && (
+                  <>
+                    <span className="text-muted-foreground/40">·</span>
+                    <span className="text-xs font-mono text-muted-foreground">{contract.icr_no}</span>
+                  </>
+                )}
                 <span className="text-muted-foreground/40">·</span>
                 {getStatusBadge(days, contract.status)}
               </div>
