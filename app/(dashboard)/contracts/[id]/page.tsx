@@ -179,6 +179,23 @@ export default function ContractDetailPage() {
   // ── Service history delete state ───────────────────────────────────────────
   const [deletingServiceHistoryId, setDeletingServiceHistoryId] = useState<string | null>(null)
 
+  // ── Confirm delete dialog ──────────────────────────────────────────────────
+  const [confirmOpen, setConfirmOpen] = useState(false)
+  const [confirmLabel, setConfirmLabel] = useState('')
+  const [pendingDelete, setPendingDelete] = useState<(() => void) | null>(null)
+
+  const requestDelete = (label: string, action: () => void) => {
+    setConfirmLabel(label)
+    setPendingDelete(() => action)
+    setConfirmOpen(true)
+  }
+
+  const confirmDelete = () => {
+    pendingDelete?.()
+    setConfirmOpen(false)
+    setPendingDelete(null)
+  }
+
   useEffect(() => {
     if (user?.id) {
       supabase
@@ -1306,7 +1323,7 @@ export default function ContractDetailPage() {
                               size="icon"
                               className="size-7 text-muted-foreground hover:text-alert-overdue"
                               disabled={deletingPaymentId === p.id}
-                              onClick={() => handleDeletePayment(p.id)}
+                              onClick={() => requestDelete('payment', () => handleDeletePayment(p.id))}
                             >
                               {deletingPaymentId === p.id
                                 ? <Loader2 className="size-3.5 animate-spin" />
@@ -1363,7 +1380,7 @@ export default function ContractDetailPage() {
                           size="icon"
                           className="size-6 text-muted-foreground hover:text-alert-overdue -mr-1"
                           disabled={deletingPaymentId === p.id}
-                          onClick={() => handleDeletePayment(p.id)}
+                          onClick={() => requestDelete('payment', () => handleDeletePayment(p.id))}
                         >
                           {deletingPaymentId === p.id
                             ? <Loader2 className="size-3 animate-spin" />
@@ -1450,7 +1467,7 @@ export default function ContractDetailPage() {
                               size="icon"
                               className="size-7 text-muted-foreground hover:text-alert-overdue"
                               disabled={deletingServiceHistoryId === record.id}
-                              onClick={() => handleDeleteServiceHistory(record.id)}
+                              onClick={() => requestDelete('service record', () => handleDeleteServiceHistory(record.id))}
                             >
                               {deletingServiceHistoryId === record.id
                                 ? <Loader2 className="size-3.5 animate-spin" />
@@ -1507,7 +1524,7 @@ export default function ContractDetailPage() {
                             size="icon"
                             className="size-6 text-muted-foreground hover:text-alert-overdue -mr-1 shrink-0"
                             disabled={deletingServiceHistoryId === record.id}
-                            onClick={() => handleDeleteServiceHistory(record.id)}
+                            onClick={() => requestDelete('service record', () => handleDeleteServiceHistory(record.id))}
                           >
                             {deletingServiceHistoryId === record.id
                               ? <Loader2 className="size-3 animate-spin" />
@@ -1689,6 +1706,35 @@ export default function ContractDetailPage() {
         </Dialog>
 
       </div>
+
+      {/* ── Confirm Delete Dialog ── */}
+      <Dialog open={confirmOpen} onOpenChange={setConfirmOpen}>
+        <DialogContent className="sm:max-w-sm">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <Trash2 className="size-4 text-alert-overdue" />
+              Delete {confirmLabel}?
+            </DialogTitle>
+            <DialogDescription>
+              This action cannot be undone. The {confirmLabel} will be permanently removed.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter className="gap-2 sm:gap-0">
+            <Button variant="outline" onClick={() => setConfirmOpen(false)}>
+              Cancel
+            </Button>
+            <Button
+              variant="destructive"
+              onClick={confirmDelete}
+              className="gap-1.5"
+            >
+              <Trash2 className="size-3.5" />
+              Delete
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
     </DashboardLayout>
   )
 }

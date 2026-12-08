@@ -155,6 +155,23 @@ export default function CustomerDetailPage() {
   // ── Service history delete state ───────────────────────────────────────────
   const [deletingHistoryId, setDeletingHistoryId] = useState<string | null>(null)
 
+  // ── Confirm delete dialog ──────────────────────────────────────────────────
+  const [confirmOpen, setConfirmOpen] = useState(false)
+  const [confirmLabel, setConfirmLabel] = useState('')
+  const [pendingDelete, setPendingDelete] = useState<(() => void) | null>(null)
+
+  const requestDelete = (label: string, action: () => void) => {
+    setConfirmLabel(label)
+    setPendingDelete(() => action)
+    setConfirmOpen(true)
+  }
+
+  const confirmDelete = () => {
+    pendingDelete?.()
+    setConfirmOpen(false)
+    setPendingDelete(null)
+  }
+
   useEffect(() => {
     if (user?.id) {
       supabase
@@ -1438,7 +1455,7 @@ export default function CustomerDetailPage() {
                               size="icon"
                               className="size-7 text-muted-foreground hover:text-alert-overdue"
                               disabled={deletingHistoryId === item.id}
-                              onClick={() => handleDeleteHistoryItem(item)}
+                              onClick={() => requestDelete('service record', () => handleDeleteHistoryItem(item))}
                             >
                               {deletingHistoryId === item.id
                                 ? <Loader2 className="size-3.5 animate-spin" />
@@ -1497,7 +1514,7 @@ export default function CustomerDetailPage() {
                               size="icon"
                               className="size-6 text-muted-foreground hover:text-alert-overdue shrink-0"
                               disabled={deletingHistoryId === item.id}
-                              onClick={(e) => { e.stopPropagation(); handleDeleteHistoryItem(item) }}
+                              onClick={(e) => { e.stopPropagation(); requestDelete('service record', () => handleDeleteHistoryItem(item)) }}
                             >
                               {deletingHistoryId === item.id
                                 ? <Loader2 className="size-3 animate-spin" />
@@ -1849,6 +1866,34 @@ export default function CustomerDetailPage() {
           customerId={customerId}
         />
       )}
+
+      {/* ── Confirm Delete Dialog ── */}
+      <Dialog open={confirmOpen} onOpenChange={setConfirmOpen}>
+        <DialogContent className="sm:max-w-sm">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <Trash2 className="size-4 text-alert-overdue" />
+              Delete {confirmLabel}?
+            </DialogTitle>
+            <DialogDescription>
+              This action cannot be undone. The {confirmLabel} will be permanently removed.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="flex justify-end gap-2 pt-2">
+            <Button variant="outline" onClick={() => setConfirmOpen(false)}>
+              Cancel
+            </Button>
+            <Button
+              variant="destructive"
+              onClick={confirmDelete}
+              className="gap-1.5"
+            >
+              <Trash2 className="size-3.5" />
+              Delete
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
 
     </DashboardLayout>
   )
