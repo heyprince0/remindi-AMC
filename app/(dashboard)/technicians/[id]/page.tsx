@@ -224,6 +224,11 @@ export default function TechnicianDetailPage() {
   const [jobToDelete, setJobToDelete] = useState<JobWithCustomer | null>(null)
   const [deleting, setDeleting] = useState(false)
 
+  // Delete job history entry
+  const [deleteHistoryDialogOpen, setDeleteHistoryDialogOpen] = useState(false)
+  const [historyToDelete, setHistoryToDelete] = useState<HistoryDisplayItem | null>(null)
+  const [deletingHistory, setDeletingHistory] = useState(false)
+
   // ── Attendance popup states ─────────────────────────────────────────────
   const [attendanceCalendarOpen, setAttendanceCalendarOpen] = useState(false)
   const [attendanceScannerOpen, setAttendanceScannerOpen] = useState(false)
@@ -443,6 +448,12 @@ export default function TechnicianDetailPage() {
       })
 
       setAssignedJobs(assignedJobsWithCustomer)
+
+      // Technicians do not get to see completed work history, so do not load it
+      if (role === 'technician') {
+        setJobHistory([])
+        return
+      }
 
       const { data: historyJobsData, error: historyJobsError } = await supabase
         .from('technician_jobs')
@@ -1147,6 +1158,70 @@ export default function TechnicianDetailPage() {
     }
   }
 
+  const openDeleteHistoryDialog = (item: HistoryDisplayItem) => {
+    setHistoryToDelete(item)
+    setDeleteHistoryDialogOpen(true)
+  }
+
+  const handleConfirmDeleteHistory = async () => {
+    if (!currentOrgId || !historyToDelete || deletingHistory) return
+    if (!(role === 'admin' || role === 'owner' || role === 'member')) return
+    setDeletingHistory(true)
+    try {
+      if (historyToDelete.source === 'service_history') {
+        // Entry comes from the service_history table
+        const recordId = historyToDelete.id.replace(/^sh-/, '')
+        const { error } = await supabase
+          .from('service_history')
+          .delete()
+          .eq('id', recordId)
+          .eq('org_id', currentOrgId)
+        if (error) throw error
+      } else {
+        // Entry comes from technician_jobs
+        const jobId = historyToDelete.id.replace(/^job-/, '')
+        const { error } = await supabase
+          .from('technician_jobs')
+          .delete()
+          .eq('id', jobId)
+          .eq('org_id', currentOrgId)
+        if (error) throw error
+
+        // A completed contract job also writes a matching service_history row that is
+        // hidden in the list (deduped). Remove it too, otherwise it would reappear
+        // as a "Service Record" right after this delete.
+        if (historyToDelete.contractId && historyToDelete.completedDate) {
+          const { error: shError } = await supabase
+            .from('service_history')
+            .delete()
+            .eq('contract_id', historyToDelete.contractId)
+            .eq('service_date', historyToDelete.completedDate)
+            .eq('technician_id', technicianId)
+            .eq('org_id', currentOrgId)
+          if (shError) {
+            console.error('Error deleting linked service record:', shError)
+            toast.warning('Job deleted, but the linked service record could not be removed')
+          }
+        }
+      }
+
+      toast.success('History entry deleted')
+      // Reload so any linked record removed above is reflected correctly
+      await loadTechnicianDetails()
+      if (selectedHistoryItem?.id === historyToDelete.id) {
+        setHistoryDetailOpen(false)
+        setSelectedHistoryItem(null)
+      }
+      setDeleteHistoryDialogOpen(false)
+      setHistoryToDelete(null)
+    } catch (error) {
+      console.error('Error deleting history entry:', error)
+      toast.error('Failed to delete history entry')
+    } finally {
+      setDeletingHistory(false)
+    }
+  }
+
   const sendWorkWhatsApp = async (jobId: string) => {
     try {
       if (!currentOrgId) return
@@ -1286,6 +1361,9 @@ export default function TechnicianDetailPage() {
   const clearDateFilter = () => { setHistoryDateFilter(''); setHistoryVisibleCount(HISTORY_PAGE_SIZE) }
 
   const isAdmin = role === 'admin' || role === 'owner'
+  // Job history: hidden from technicians, delete allowed for members and admins only
+  const canViewHistory = role !== 'technician'
+  const canDeleteHistory = role === 'admin' || role === 'owner' || role === 'member'
 
   // ── Privacy flag: only masks the PHONE. Everything else is always visible.
   const privacyOn = hideCustomerInfo
@@ -2106,7 +2184,7 @@ export default function TechnicianDetailPage() {
           )}
         </div>
 
-        {role !== 'technician' && (
+        {canViewHistory && (
         <Card className="hidden md:block">
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
@@ -2154,6 +2232,7 @@ export default function TechnicianDetailPage() {
                         <TableHead>Notes</TableHead>
                         <TableHead>Items Used</TableHead>
                         <TableHead>Image</TableHead>
+                        {canDeleteHistory && <TableHead />}
                       </TableRow>
                     </TableHeader>
                     <TableBody>
@@ -2194,6 +2273,19 @@ export default function TechnicianDetailPage() {
                               </button>
                             ) : '—'}
                           </TableCell>
+                          {canDeleteHistory && (
+                            <TableCell>
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                className="text-red-600 hover:text-red-600 hover:bg-red-50"
+                                onClick={(e) => { e.stopPropagation(); openDeleteHistoryDialog(job) }}
+                              >
+                                <Trash2 className="size-4" />
+                                <span className="sr-only">Delete history entry</span>
+                              </Button>
+                            </TableCell>
+                          )}
                         </TableRow>
                       ))}
                     </TableBody>
@@ -2212,7 +2304,7 @@ export default function TechnicianDetailPage() {
         </Card>
         )}
 
-        {role !== 'technician' && (
+        {canViewHistory && (
         <div className="flex flex-col gap-3 md:hidden">
           <div>
             <h2 className="text-base font-semibold flex items-center gap-1.5">
@@ -2258,7 +2350,20 @@ export default function TechnicianDetailPage() {
                     <div className="min-w-0 flex-1">
                       <div className="flex items-start justify-between gap-2">
                         <p className="text-sm font-medium leading-snug break-words">{job.title}</p>
-                        <Badge variant="outline" className="shrink-0 text-[10px] px-1.5 py-0 font-normal">{getSourceBadgeLabel(job.source)}</Badge>
+                        <div className="flex items-center gap-1 shrink-0">
+                          <Badge variant="outline" className="shrink-0 text-[10px] px-1.5 py-0 font-normal">{getSourceBadgeLabel(job.source)}</Badge>
+                          {canDeleteHistory && (
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              className="h-6 w-6 p-0 text-red-500 hover:text-red-600 hover:bg-red-50"
+                              onClick={(e) => { e.stopPropagation(); openDeleteHistoryDialog(job) }}
+                            >
+                              <Trash2 className="size-3.5" />
+                              <span className="sr-only">Delete history entry</span>
+                            </Button>
+                          )}
+                        </div>
                       </div>
                       <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 mt-0.5 text-xs text-muted-foreground">
                         <span>{job.completedDate || '—'}</span>
@@ -3039,6 +3144,31 @@ export default function TechnicianDetailPage() {
             </AlertDialogFooter>
           </AlertDialogContent>
         </AlertDialog>
+
+        {/* Delete job history dialog */}
+        {canDeleteHistory && (
+          <AlertDialog open={deleteHistoryDialogOpen} onOpenChange={setDeleteHistoryDialogOpen}>
+            <AlertDialogContent>
+              <AlertDialogHeader>
+                <AlertDialogTitle>Delete History Entry</AlertDialogTitle>
+                <AlertDialogDescription>
+                  Are you sure you want to delete &quot;{historyToDelete?.title}&quot;
+                  {historyToDelete?.completedDate ? ` completed on ${historyToDelete.completedDate}` : ''}? This action cannot be undone.
+                </AlertDialogDescription>
+              </AlertDialogHeader>
+              <AlertDialogFooter>
+                <AlertDialogCancel disabled={deletingHistory}>Cancel</AlertDialogCancel>
+                <AlertDialogAction
+                  onClick={(e) => { e.preventDefault(); handleConfirmDeleteHistory() }}
+                  disabled={deletingHistory}
+                  className="bg-red-600 hover:bg-red-700"
+                >
+                  {deletingHistory ? 'Deleting...' : 'Delete'}
+                </AlertDialogAction>
+              </AlertDialogFooter>
+            </AlertDialogContent>
+          </AlertDialog>
+        )}
 
         {/* Delete expense dialog */}
         <AlertDialog open={deleteExpenseDialogOpen} onOpenChange={setDeleteExpenseDialogOpen}>
