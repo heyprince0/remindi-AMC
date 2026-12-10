@@ -198,27 +198,20 @@ export default function SettingsPage() {
     if (!user?.id || savingLang) return
     setSavingLang(true)
     try {
-      // Update the existing profile row. A partial upsert can fail on NOT NULL
-      // columns or RLS even when the row exists, so only insert as a fallback.
-      const { data: updated, error: updateError } = await supabase
+      // Write the language, then read it back from the database.
+      // upsert never raises a duplicate-key (409) error, unlike a plain insert.
+      const { error: saveError } = await supabase
         .from('profiles')
-        .update({ whatsapp_language: waLanguage })
-        .eq('id', user.id)
-        .select('whatsapp_language')
-        .maybeSingle()
-      if (updateError) throw updateError
+        .upsert({ id: user.id, whatsapp_language: waLanguage }, { onConflict: 'id' })
+      if (saveError) throw saveError
 
-      let savedValue: unknown = updated?.whatsapp_language
-      if (!updated) {
-        // No profile row yet: create it
-        const { data: inserted, error: insertError } = await supabase
-          .from('profiles')
-          .insert({ id: user.id, whatsapp_language: waLanguage })
-          .select('whatsapp_language')
-          .maybeSingle()
-        if (insertError) throw insertError
-        savedValue = inserted?.whatsapp_language
-      }
+      const { data: row, error: readError } = await supabase
+        .from('profiles')
+        .select('whatsapp_language')
+        .eq('id', user.id)
+        .maybeSingle()
+      if (readError) throw readError
+      const savedValue: unknown = row?.whatsapp_language
 
       // Show what the database really holds, not what we hoped we sent
       const confirmed = (savedValue ?? DEFAULT_WHATSAPP_LANGUAGE) as WhatsAppLanguage
@@ -234,7 +227,9 @@ export default function SettingsPage() {
       toast.success(`WhatsApp language saved: ${label}`)
     } catch (err) {
       console.error('Error saving WhatsApp language:', err)
-      toast.error(err instanceof Error ? err.message : 'Failed to save language')
+      // Supabase errors are plain objects, not Error instances, so read .message directly
+      const detail = (err as { message?: string } | null)?.message
+      toast.error(detail ? `Could not save language: ${detail}` : 'Failed to save language')
     } finally {
       setSavingLang(false)
     }
