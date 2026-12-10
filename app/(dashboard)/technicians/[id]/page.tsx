@@ -69,7 +69,14 @@ function maskPhone(phone: string, visibleDigits = 4): string {
   return countryCode ? `${countryCode} ${masked}` : masked
 }
 
+// Local-time YYYY-MM-DD (avoids the UTC shift that toISOString() causes)
+function toLocalYMD(d: Date): string {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
+
 // ─── Types ──────────────────────────────────────────────────────────────────
+
+type HistoryPeriod = 'today' | 'week' | 'month' | 'day' | 'custom'
 
 interface JobWithCustomer extends TechnicianJob {
   customerName: string | null
@@ -154,7 +161,12 @@ export default function TechnicianDetailPage() {
   const [isOwnProfile, setIsOwnProfile] = useState(false)
   const [statusEditMode, setStatusEditMode] = useState(false)
   const [statusValue, setStatusValue] = useState('')
-  const [historyDateFilter, setHistoryDateFilter] = useState<string>('')
+  // Job history filter: defaults to this week (daily/weekly work); other dates via the filter
+  const [historyPeriod, setHistoryPeriod] = useState<HistoryPeriod>('week')
+  const [historyDateFilter, setHistoryDateFilter] = useState<string>(() => toLocalYMD(new Date()))
+  const [historyMonth, setHistoryMonth] = useState<string>(() => toLocalYMD(new Date()).slice(0, 7))
+  const [historyFrom, setHistoryFrom] = useState<string>('')
+  const [historyTo, setHistoryTo] = useState<string>('')
   const HISTORY_PAGE_SIZE = 10
   const [historyVisibleCount, setHistoryVisibleCount] = useState<number>(HISTORY_PAGE_SIZE)
   const [completeDialogOpen, setCompleteDialogOpen] = useState(false)
@@ -448,12 +460,6 @@ export default function TechnicianDetailPage() {
       })
 
       setAssignedJobs(assignedJobsWithCustomer)
-
-      // Technicians do not get to see completed work history, so do not load it
-      if (role === 'technician') {
-        setJobHistory([])
-        return
-      }
 
       const { data: historyJobsData, error: historyJobsError } = await supabase
         .from('technician_jobs')
@@ -1350,19 +1356,61 @@ export default function TechnicianDetailPage() {
   }
 
   const filteredHistory = useMemo(() => {
-    if (!historyDateFilter) return jobHistory
-    return jobHistory.filter((item) => item.completedDate === historyDateFilter)
-  }, [jobHistory, historyDateFilter])
+    const now = new Date()
+    const todayStr = toLocalYMD(now)
+    // Week runs Monday to Sunday
+    const dow = (now.getDay() + 6) % 7
+    const weekStart = toLocalYMD(new Date(now.getFullYear(), now.getMonth(), now.getDate() - dow))
+    const weekEnd = toLocalYMD(new Date(now.getFullYear(), now.getMonth(), now.getDate() - dow + 6))
+
+    return jobHistory.filter((item) => {
+      const d = item.completedDate
+      if (!d) return false
+      switch (historyPeriod) {
+        case 'today': return d === todayStr
+        case 'week': return d >= weekStart && d <= weekEnd
+        case 'month': return !historyMonth || d.slice(0, 7) === historyMonth
+        case 'day': return !historyDateFilter || d === historyDateFilter
+        case 'custom':
+          if (historyFrom && d < historyFrom) return false
+          if (historyTo && d > historyTo) return false
+          return true
+        default: return true
+      }
+    })
+  }, [jobHistory, historyPeriod, historyDateFilter, historyMonth, historyFrom, historyTo])
+
+  const historyPeriodLabel = (() => {
+    switch (historyPeriod) {
+      case 'today': return 'today'
+      case 'week': return 'this week'
+      case 'month': return historyMonth ? `in ${formatMonthLabel(historyMonth)}` : 'this month'
+      case 'day': return historyDateFilter ? `on ${historyDateFilter}` : 'on the selected day'
+      case 'custom':
+        if (historyFrom && historyTo) return `from ${historyFrom} to ${historyTo}`
+        if (historyFrom) return `from ${historyFrom}`
+        if (historyTo) return `up to ${historyTo}`
+        return 'in the selected range'
+    }
+  })()
 
   const visibleHistory = useMemo(() => filteredHistory.slice(0, historyVisibleCount), [filteredHistory, historyVisibleCount])
   const hasMoreHistory = filteredHistory.length > historyVisibleCount
 
   const handleLoadMoreHistory = () => setHistoryVisibleCount((prev) => prev + HISTORY_PAGE_SIZE)
-  const clearDateFilter = () => { setHistoryDateFilter(''); setHistoryVisibleCount(HISTORY_PAGE_SIZE) }
+  const resetHistoryPaging = () => setHistoryVisibleCount(HISTORY_PAGE_SIZE)
+  const resetHistoryFilter = () => {
+    setHistoryPeriod('week')
+    setHistoryDateFilter(toLocalYMD(new Date()))
+    setHistoryMonth(toLocalYMD(new Date()).slice(0, 7))
+    setHistoryFrom('')
+    setHistoryTo('')
+    resetHistoryPaging()
+  }
 
   const isAdmin = role === 'admin' || role === 'owner'
-  // Job history: hidden from technicians, delete allowed for members and admins only
-  const canViewHistory = role !== 'technician'
+  // Job history: visible to every role (technicians included).
+  // Delete is allowed for members and admins only.
   const canDeleteHistory = role === 'admin' || role === 'owner' || role === 'member'
 
   // ── Privacy flag: only masks the PHONE. Everything else is always visible.
@@ -1390,6 +1438,77 @@ export default function TechnicianDetailPage() {
   }
 
   const showBackButton = !(role === 'technician' && isOwnProfile)
+
+  const historyFilterControls = (
+    <div className="flex flex-wrap items-center gap-2">
+      <Select
+        value={historyPeriod}
+        onValueChange={(v) => { setHistoryPeriod(v as HistoryPeriod); resetHistoryPaging() }}
+      >
+        <SelectTrigger className="w-[160px] h-9">
+          <CalendarIcon className="mr-2 size-3.5 text-muted-foreground shrink-0" />
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          <SelectItem value="today">Today</SelectItem>
+          <SelectItem value="week">This Week</SelectItem>
+          <SelectItem value="month">Monthly</SelectItem>
+          <SelectItem value="day">Pick a Day</SelectItem>
+          <SelectItem value="custom">Custom Range</SelectItem>
+        </SelectContent>
+      </Select>
+
+      {historyPeriod === 'day' && (
+        <Input
+          type="date"
+          value={historyDateFilter}
+          onChange={(e) => { setHistoryDateFilter(e.target.value); resetHistoryPaging() }}
+          className="h-9 w-[170px]"
+        />
+      )}
+
+      {historyPeriod === 'month' && (
+        <Input
+          type="month"
+          value={historyMonth}
+          onChange={(e) => { setHistoryMonth(e.target.value); resetHistoryPaging() }}
+          className="h-9 w-[170px]"
+        />
+      )}
+
+      {historyPeriod === 'custom' && (
+        <>
+          <div className="flex items-center gap-1.5">
+            <span className="text-xs text-muted-foreground">From</span>
+            <Input
+              type="date"
+              value={historyFrom}
+              max={historyTo || undefined}
+              onChange={(e) => { setHistoryFrom(e.target.value); resetHistoryPaging() }}
+              className="h-9 w-[150px]"
+            />
+          </div>
+          <div className="flex items-center gap-1.5">
+            <span className="text-xs text-muted-foreground">To</span>
+            <Input
+              type="date"
+              value={historyTo}
+              min={historyFrom || undefined}
+              onChange={(e) => { setHistoryTo(e.target.value); resetHistoryPaging() }}
+              className="h-9 w-[150px]"
+            />
+          </div>
+        </>
+      )}
+
+      {historyPeriod !== 'week' && (
+        <Button variant="outline" size="sm" onClick={resetHistoryFilter} className="gap-1 h-9">
+          <X className="size-3" />
+          Reset
+        </Button>
+      )}
+    </div>
+  )
 
   // ── Render ────────────────────────────────────────────────────────────
   return (
@@ -2184,7 +2303,7 @@ export default function TechnicianDetailPage() {
           )}
         </div>
 
-        {canViewHistory && (
+        {(
         <Card className="hidden md:block">
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
@@ -2193,31 +2312,15 @@ export default function TechnicianDetailPage() {
             </CardTitle>
             <CardDescription>
               {filteredHistory.length} completed job{filteredHistory.length !== 1 ? 's' : ''}
-              {historyDateFilter && ` on ${historyDateFilter}`}
+              {` ${historyPeriodLabel}`}
             </CardDescription>
           </CardHeader>
           <CardContent>
-            <div className="flex items-center gap-3 mb-4">
-              <div className="relative">
-                <CalendarIcon className="absolute left-2.5 top-2.5 size-4 text-muted-foreground" />
-                <Input
-                  type="date"
-                  value={historyDateFilter}
-                  onChange={(e) => { setHistoryDateFilter(e.target.value); setHistoryVisibleCount(HISTORY_PAGE_SIZE) }}
-                  className="pl-8 w-[200px]"
-                />
-              </div>
-              {historyDateFilter && (
-                <Button variant="outline" size="sm" onClick={clearDateFilter} className="gap-1">
-                  <X className="size-3" />
-                  Clear
-                </Button>
-              )}
-            </div>
+            <div className="mb-4">{historyFilterControls}</div>
 
             {filteredHistory.length === 0 ? (
               <div className="text-center py-8 text-muted-foreground">
-                {historyDateFilter ? 'No completed jobs on this date' : 'No completed jobs yet for this technician'}
+                {`No completed jobs ${historyPeriodLabel}. Try another period from the filter.`}
               </div>
             ) : (
               <>
@@ -2304,7 +2407,7 @@ export default function TechnicianDetailPage() {
         </Card>
         )}
 
-        {canViewHistory && (
+        {(
         <div className="flex flex-col gap-3 md:hidden">
           <div>
             <h2 className="text-base font-semibold flex items-center gap-1.5">
@@ -2313,31 +2416,15 @@ export default function TechnicianDetailPage() {
             </h2>
             <p className="text-xs text-muted-foreground mt-0.5">
               {filteredHistory.length} completed job{filteredHistory.length !== 1 ? 's' : ''}
-              {historyDateFilter && ` on ${historyDateFilter}`}
+              {` ${historyPeriodLabel}`}
             </p>
           </div>
 
-          <div className="flex items-center gap-3">
-            <div className="relative flex-1">
-              <CalendarIcon className="absolute left-2.5 top-2.5 size-4 text-muted-foreground" />
-              <Input
-                type="date"
-                value={historyDateFilter}
-                onChange={(e) => { setHistoryDateFilter(e.target.value); setHistoryVisibleCount(HISTORY_PAGE_SIZE) }}
-                className="pl-8 w-full"
-              />
-            </div>
-            {historyDateFilter && (
-              <Button variant="outline" size="sm" onClick={clearDateFilter} className="gap-1 shrink-0">
-                <X className="size-3" />
-                Clear
-              </Button>
-            )}
-          </div>
+          {historyFilterControls}
 
           {filteredHistory.length === 0 ? (
             <div className="rounded-lg border bg-card px-4 py-8 text-center text-sm text-muted-foreground">
-              {historyDateFilter ? 'No completed jobs on this date' : 'No completed jobs yet for this technician'}
+              {`No completed jobs ${historyPeriodLabel}. Try another period from the filter.`}
             </div>
           ) : (
             <>
