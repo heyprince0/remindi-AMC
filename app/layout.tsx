@@ -1,6 +1,7 @@
 import type { Metadata } from 'next'
 import { Geist, Geist_Mono } from 'next/font/google'
 import { Analytics } from '@vercel/analytics/next'
+import { SpeedInsights } from '@vercel/speed-insights/next'
 import { AuthProvider } from '@/lib/auth-context'
 import { Toaster } from 'sonner'
 import Script from 'next/script'   // ✅ added
@@ -41,6 +42,7 @@ export default function RootLayout({
           <Toaster />
         </AuthProvider>
         <Analytics />
+        <SpeedInsights />
       </body>
     </html>
   )
