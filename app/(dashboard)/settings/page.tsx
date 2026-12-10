@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { DashboardLayout } from "@/components/dashboard-layout"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
@@ -91,6 +91,8 @@ export default function SettingsPage() {
   const [saving, setSaving] = useState(false)
   const [isOwner, setIsOwner] = useState(false)
   const [waLanguage, setWaLanguage] = useState<WhatsAppLanguage>(DEFAULT_WHATSAPP_LANGUAGE)
+  const [savedLanguage, setSavedLanguage] = useState<WhatsAppLanguage>(DEFAULT_WHATSAPP_LANGUAGE)
+  const langTouchedRef = useRef(false)
   const [savingLang, setSavingLang] = useState(false)
   const [savingServices, setSavingServices] = useState(false)
   const [loggingOut, setLoggingOut] = useState(false)
@@ -149,7 +151,9 @@ export default function SettingsPage() {
           setPhone(data.phone || "")
           setCity(data.city || "")
           setSelectedServices(data.service_types || [])
-          setWaLanguage(normalizeWhatsAppLanguage(data.whatsapp_language))
+          const loadedLang = normalizeWhatsAppLanguage(data.whatsapp_language)
+          setSavedLanguage(loadedLang)
+          if (!langTouchedRef.current) setWaLanguage(loadedLang)
         }
       } catch (err) {
         console.error('Error loading profile:', err)
@@ -185,16 +189,51 @@ export default function SettingsPage() {
     }
   }
 
+  const handleSelectLanguage = (code: string) => {
+    langTouchedRef.current = true
+    setWaLanguage(code as WhatsAppLanguage)
+  }
+
   const handleSaveLanguage = async () => {
-    if (!user?.id) return
+    if (!user?.id || savingLang) return
     setSavingLang(true)
     try {
-      const { error } = await supabase
+      // Update the existing profile row. A partial upsert can fail on NOT NULL
+      // columns or RLS even when the row exists, so only insert as a fallback.
+      const { data: updated, error: updateError } = await supabase
         .from('profiles')
-        .upsert({ id: user.id, whatsapp_language: waLanguage }, { onConflict: 'id' })
-      if (error) throw error
-      toast.success('WhatsApp language saved')
+        .update({ whatsapp_language: waLanguage })
+        .eq('id', user.id)
+        .select('whatsapp_language')
+        .maybeSingle()
+      if (updateError) throw updateError
+
+      let savedValue: unknown = updated?.whatsapp_language
+      if (!updated) {
+        // No profile row yet: create it
+        const { data: inserted, error: insertError } = await supabase
+          .from('profiles')
+          .insert({ id: user.id, whatsapp_language: waLanguage })
+          .select('whatsapp_language')
+          .maybeSingle()
+        if (insertError) throw insertError
+        savedValue = inserted?.whatsapp_language
+      }
+
+      // Show what the database really holds, not what we hoped we sent
+      const confirmed = (savedValue ?? DEFAULT_WHATSAPP_LANGUAGE) as WhatsAppLanguage
+      if (confirmed !== waLanguage) {
+        setWaLanguage(confirmed)
+        setSavedLanguage(confirmed)
+        toast.error('The language could not be saved. Please try again.')
+        return
+      }
+      setSavedLanguage(confirmed)
+      langTouchedRef.current = false
+      const label = WHATSAPP_LANGUAGES.find((l) => l.code === confirmed)?.label ?? confirmed
+      toast.success(`WhatsApp language saved: ${label}`)
     } catch (err) {
+      console.error('Error saving WhatsApp language:', err)
       toast.error(err instanceof Error ? err.message : 'Failed to save language')
     } finally {
       setSavingLang(false)
@@ -268,11 +307,14 @@ export default function SettingsPage() {
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
-              <div className="flex flex-wrap gap-2">
+              <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="WhatsApp language">
                 {WHATSAPP_LANGUAGES.map((lang) => (
                   <button
                     key={lang.code}
-                    onClick={() => setWaLanguage(lang.code as WhatsAppLanguage)}
+                    type="button"
+                    role="radio"
+                    aria-checked={waLanguage === lang.code}
+                    onClick={() => handleSelectLanguage(lang.code)}
                     className={cn(
                       "flex items-center gap-2 rounded-xl border px-4 py-2 text-sm transition-colors",
                       waLanguage === lang.code
@@ -286,10 +328,24 @@ export default function SettingsPage() {
                   </button>
                 ))}
               </div>
-              <Button onClick={handleSaveLanguage} disabled={savingLang} className="w-full sm:w-auto">
-                {savingLang ? <Loader2 className="mr-2 size-4 animate-spin" /> : <Save className="mr-2 size-4" />}
-                {savingLang ? 'Saving…' : 'Save Language'}
-              </Button>
+              <div className="flex flex-wrap items-center gap-3">
+                <Button
+                  type="button"
+                  onClick={handleSaveLanguage}
+                  disabled={savingLang || waLanguage === savedLanguage}
+                  className="w-full sm:w-auto"
+                >
+                  {savingLang ? <Loader2 className="mr-2 size-4 animate-spin" /> : <Save className="mr-2 size-4" />}
+                  {savingLang ? 'Saving…' : 'Save Language'}
+                </Button>
+                {waLanguage !== savedLanguage ? (
+                  <span className="text-xs text-amber-600">Not saved yet. Tap Save Language to apply.</span>
+                ) : (
+                  <span className="text-xs text-muted-foreground">
+                    Current: {WHATSAPP_LANGUAGES.find((l) => l.code === savedLanguage)?.label ?? savedLanguage}
+                  </span>
+                )}
+              </div>
             </CardContent>
           </Card>
 
