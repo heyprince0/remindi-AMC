@@ -971,9 +971,11 @@ export default function ContractsPage() {
           </div>
         </div>
 
-        {/* Overview (office staff) */}
+        {/* Overview (office staff, desktop only) */}
         {!isTechnician && (
-          <ContractsOverview contracts={contracts} loading={loading} />
+          <div className="hidden md:block">
+            <ContractsOverview contracts={contracts} loading={loading} />
+          </div>
         )}
 
         {/* Hidden file input (shared) */}
