@@ -28,6 +28,7 @@ export type ImportField =
   | 'technician'
   | 'status'
   | 'resolved_date'
+  | 'resolved_by'
   | 'resolution'
   | 'remarks'
 
@@ -41,6 +42,7 @@ export const IMPORT_FIELDS: { value: ImportField; label: string; hint: string }[
   { value: 'technician', label: 'Technician', hint: 'Who handles it' },
   { value: 'status', label: 'Status', hint: 'Done, pending, closed…' },
   { value: 'resolved_date', label: 'Resolved date', hint: 'Day it was fixed / closed' },
+  { value: 'resolved_by', label: 'Resolved by', hint: 'Who fixed / closed it' },
   { value: 'resolution', label: 'Resolution', hint: 'What was done' },
   { value: 'remarks', label: 'Remarks', hint: 'Kept as follow-up notes' },
   { value: 'ignore', label: 'Don’t import', hint: '' },
@@ -63,6 +65,7 @@ const HEADER_SYNONYMS: Record<Exclude<ImportField, 'ignore'> | 'ignore', string[
   technician: ['technician', 'technician name', 'assigned', 'assign', 'assigned to', 'assign to', 'engineer', 'service engineer', 'attended by', 'handled by', 'tech', 'executive', 'responsible', 'responsible person', 'allotted to', 'alloted to', 'given to', 'follow up by', 'followup by', 'follow up person', 'action by'],
   status: ['status', 'complaint status', 'current status', 'state', 'work status', 'closed'],
   resolved_date: ['closed date', 'close date', 'closing date', 'resolved date', 'resolve date', 'resolved on', 'completion date', 'completed date', 'completed on', 'attended date', 'attend date', 'solved date', 'done date', 'close on', 'closed on', 'visit date', 'attended on'],
+  resolved_by: ['resolved by', 'resolve by', 'closed by', 'close by', 'done by', 'completed by', 'complete by', 'solved by', 'fixed by', 'rectified by', 'resolved person', 'closed person'],
   resolution: ['action taken', 'resolution', 'solution', 'work done', 'action', 'rectification', 'what done', 'repair done', 'corrective action'],
   remarks: ['remark', 'remarks', 'follow up', 'followup', 'follow up remark', 'follow up remarks', 'follow up date', 'followup date', 'comments', 'comment', 'note', 'notes', 'feedback', 'reason', 'pending reason'],
 }
@@ -445,6 +448,7 @@ export type ImportRow = {
   technicianText: string | null
   status: ImportStatus | null
   resolvedDate: string | null
+  resolvedBy: string | null
   resolution: string | null
   remarks: string | null
   /** Notes about how the row was read (shown in the review, row still imported). */
@@ -565,6 +569,7 @@ export function buildRows(sheets: ParsedSheet[], mapping: ColumnMapping): BuildR
         technicianText: text('technician') || null,
         status,
         resolvedDate,
+        resolvedBy: text('resolved_by') || null,
         resolution: text('resolution') || null,
         remarks: remarks.length ? remarks.join('\n') : null,
         notes,
@@ -583,10 +588,10 @@ export function duplicateKey(customerName: string, complaintDate: string, proble
 
 export const EXPORT_HEADERS = [
   'Sr No', 'Date', 'Contact Person', 'Phone', 'Customer / Site', 'Problem', 'Source',
-  'Technician', 'Status', 'Added By', 'Resolved On', 'Resolution', 'Remarks',
+  'Technician', 'Status', 'Added By', 'Resolved On', 'Resolved By', 'Resolution', 'Remarks',
 ] as const
 
-const EXPORT_WIDTHS = [7, 12, 20, 15, 26, 45, 11, 18, 15, 18, 12, 30, 30]
+const EXPORT_WIDTHS = [7, 12, 20, 15, 26, 45, 11, 18, 15, 18, 12, 18, 30, 30]
 
 function ddmmyyyy(key: string | null): string {
   if (!key) return ''
@@ -607,6 +612,7 @@ export function exportComplaintsXlsx(complaints: Complaint[], technicianName: (i
     'Status': COMPLAINT_STATUS_LABELS[complaintDisplayStatus(c)],
     'Added By': c.created_by_name,
     'Resolved On': c.resolved_at ? ddmmyyyy(toLocalDateKey(new Date(c.resolved_at))) : '',
+    'Resolved By': c.status === 'resolved' ? c.resolved_by_name || '' : '',
     'Resolution': c.resolution_note || '',
     'Remarks': c.remarks || '',
   }))
@@ -619,8 +625,8 @@ export function exportComplaintsXlsx(complaints: Complaint[], technicianName: (i
 
 export function downloadImportTemplate() {
   const example = [
-    { 'Sr No': 1, 'Date': '05/12/2026', 'Contact Person': 'HR', 'Phone': '85400 42222', 'Customer / Site': 'Amnora', 'Problem': 'Ground floor: water pressure low', 'Source': 'WhatsApp', 'Technician': 'Rahul', 'Status': 'Pending', 'Added By': '', 'Resolved On': '', 'Resolution': '', 'Remarks': '' },
-    { 'Sr No': 2, 'Date': '06/12/2026', 'Contact Person': 'Bhagyashree', 'Phone': '', 'Customer / Site': 'Octillion 700', 'Problem': 'HPP leakage', 'Source': 'Call', 'Technician': 'Ravi', 'Status': 'Done', 'Added By': '', 'Resolved On': '07/12/2026', 'Resolution': 'Changed pump seal', 'Remarks': '' },
+    { 'Sr No': 1, 'Date': '05/12/2026', 'Contact Person': 'HR', 'Phone': '85400 42222', 'Customer / Site': 'Amnora', 'Problem': 'Ground floor: water pressure low', 'Source': 'WhatsApp', 'Technician': 'Rahul', 'Status': 'Pending', 'Added By': '', 'Resolved On': '', 'Resolved By': '', 'Resolution': '', 'Remarks': '' },
+    { 'Sr No': 2, 'Date': '06/12/2026', 'Contact Person': 'Bhagyashree', 'Phone': '', 'Customer / Site': 'Octillion 700', 'Problem': 'HPP leakage', 'Source': 'Call', 'Technician': 'Ravi', 'Status': 'Done', 'Added By': '', 'Resolved On': '07/12/2026', 'Resolved By': 'Ravi', 'Resolution': 'Changed pump seal', 'Remarks': '' },
   ]
   const ws = XLSX.utils.json_to_sheet(example, { header: [...EXPORT_HEADERS] })
   ws['!cols'] = EXPORT_WIDTHS.map((wch) => ({ wch }))

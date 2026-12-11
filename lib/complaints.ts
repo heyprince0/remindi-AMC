@@ -27,6 +27,8 @@ export type Complaint = {
   technician_id: string | null
   assigned_at: string | null
   resolved_at: string | null
+  /** Name of whoever marked it resolved (or "Resolved By" from an import). */
+  resolved_by_name: string | null
   resolution_note: string | null
   created_by: string | null
   created_by_name: string
@@ -177,6 +179,7 @@ export function complaintHistoryNotes(c: Complaint): string {
   if (c.contact_name) parts.push(`Contact: ${c.contact_name}`)
   parts.push(`Raised by ${raisedBy}${c.channel ? ` via ${COMPLAINT_CHANNEL_LABELS[c.channel]}` : ''}`)
   parts.push(`Status: ${COMPLAINT_STATUS_LABELS[complaintDisplayStatus(c)]}`)
+  if (c.resolved_by_name) parts.push(`Resolved by ${c.resolved_by_name}`)
   if (c.resolution_note) parts.push(`Resolution: ${c.resolution_note}`)
   if (c.remarks) parts.push(`Remarks: ${c.remarks}`)
   return parts.join('\n')
