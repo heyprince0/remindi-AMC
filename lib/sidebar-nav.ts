@@ -19,8 +19,8 @@ export const LOCKED_HREFS = new Set<string>(["/", "/settings", "/billing"])
 export const MEMBER_NAV_ITEMS: NavItem[] = [
   { title: "Dashboard", icon: LayoutDashboard, href: "/" },
   { title: "Customers", icon: Users, href: "/customers" },
-  { title: "Complaints", icon: MessageSquareWarning, href: "/complaints" },
   { title: "Contracts", icon: FileText, href: "/contracts" },
+  { title: "Complaints", icon: MessageSquareWarning, href: "/complaints" },
   { title: "Quotations", icon: FileCheck, href: "/quotations" },
   { title: "Invoices", icon: Receipt, href: "/invoices" },
   { title: "Delivery Challans", icon: FileText, href: "/delivery-challans" },
