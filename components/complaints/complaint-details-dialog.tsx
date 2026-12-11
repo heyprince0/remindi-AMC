@@ -28,7 +28,7 @@ import {
   type Complaint, type ComplaintFollowup, type FollowupKind, type FollowupManualKind,
 } from "@/lib/complaints"
 import {
-  CalendarClock, CheckCircle2, Eye, Loader2, MessageCircle, MessageSquareText, Phone, PhoneCall,
+  CalendarClock, CheckCircle2, Eye, Loader2, MessageCircle, MessageSquareText, Pencil, Phone, PhoneCall,
   Play, PlusCircle, RotateCcw, UserCheck, Wrench,
 } from "lucide-react"
 
@@ -42,6 +42,7 @@ const KIND_ICONS: Record<FollowupKind, React.ComponentType<{ className?: string 
   started: Play,
   resolved: CheckCircle2,
   reopened: RotateCcw,
+  edited: Pencil,
 }
 
 const MANUAL = new Set<FollowupKind>(FOLLOWUP_MANUAL_KINDS)
@@ -73,6 +74,8 @@ export function ComplaintDetailsDialog({
   onStart,
   onResolve,
   onReopen,
+  canEdit,
+  onEdit,
   onAddFollowup,
 }: {
   complaint: Complaint | null
@@ -87,6 +90,8 @@ export function ComplaintDetailsDialog({
   onStart: (c: Complaint) => void
   onResolve: (c: Complaint) => void
   onReopen: (c: Complaint) => void
+  canEdit: boolean
+  onEdit: (c: Complaint) => void
   onAddFollowup: (c: Complaint, entry: NewFollowup) => Promise<boolean>
 }) {
   const complaintId = complaint?.id ?? null
@@ -292,6 +297,12 @@ export function ComplaintDetailsDialog({
             <Button size="sm" variant="ghost" disabled={busy} onClick={() => onReopen(complaint)}>
               <RotateCcw className="mr-1.5 size-4" />
               Reopen
+            </Button>
+          )}
+          {canEdit && (
+            <Button size="sm" variant="outline" disabled={busy} onClick={() => onEdit(complaint)}>
+              <Pencil className="mr-1.5 size-4" />
+              Edit
             </Button>
           )}
         </div>
