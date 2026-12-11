@@ -30,6 +30,7 @@ import {
 } from "lucide-react"
 import { toast } from "sonner"
 import { AddTechnicianModal } from "@/components/add-technician-modal"
+import { AddTechnicianJobModal } from "@/components/add-technician-job-modal"
 import {
   useTechnicianOverview,
   OverviewPeriodBar,
@@ -261,6 +262,15 @@ export default function TechniciansPage() {
     overview.reload()
   }
 
+  // "Add job" straight from a technician card (same form as the job section on the technician page)
+  const [jobModalOpen, setJobModalOpen] = useState(false)
+  const [jobTechnician, setJobTechnician] = useState<{ id: string; name: string } | null>(null)
+
+  const handleAddJobClick = (tech: TechnicianWithJobs) => {
+    setJobTechnician({ id: tech.id, name: tech.name })
+    setJobModalOpen(true)
+  }
+
   const handleUpgrade = () => {
     window.location.href = '/billing'
   }
@@ -433,7 +443,21 @@ export default function TechniciansPage() {
                       </div>
                       {getStatusBadge(tech.status)}
                     </div>
-                    <ArrowUpRight className="size-4 text-muted-foreground shrink-0" />
+                    <div className="flex items-center gap-2 shrink-0">
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="gap-1"
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          handleAddJobClick(tech)
+                        }}
+                      >
+                        <Plus className="size-3.5" />
+                        Add Job
+                      </Button>
+                      <ArrowUpRight className="size-4 text-muted-foreground" />
+                    </div>
                   </div>
                 </CardContent>
               </Card>
@@ -456,6 +480,19 @@ export default function TechniciansPage() {
             editingTechnician={editingTechnician}
             userId={user.id}
             orgId={currentOrgId}
+          />
+        )}
+
+        {/* Add Job Modal (opened from a technician card) */}
+        {user && currentOrgId && jobTechnician && (
+          <AddTechnicianJobModal
+            open={jobModalOpen}
+            onOpenChange={setJobModalOpen}
+            onSuccess={handleModalSuccess}
+            technicianId={jobTechnician.id}
+            technicianName={jobTechnician.name}
+            orgId={currentOrgId}
+            userId={user.id}
           />
         )}
 
