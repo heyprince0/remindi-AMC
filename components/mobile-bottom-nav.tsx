@@ -13,6 +13,7 @@ import {
   Users,
   Wallet,
   ClipboardList,
+  MessageSquareWarning,
   type LucideIcon,
 } from "lucide-react"
 import { cn } from "@/lib/utils"
@@ -86,6 +87,7 @@ export function MobileBottomNav() {
   const navItems: readonly NavigationItem[] = isTechnician
     ? [
         { href: "/technician-alerts",   label: "Services", icon: Bell          },
+        { href: "/complaints",          label: "Complaints", icon: MessageSquareWarning },
         { href: "/daily-work-reports",  label: "Reports",  icon: ClipboardList },
         { href: "/technician-expenses", label: "Expenses", icon: Wallet        },
         {
