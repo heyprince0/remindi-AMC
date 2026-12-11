@@ -36,13 +36,13 @@ import {
 } from '@/components/ui/alert-dialog'
 import { calculateNextServiceDate, supabase, type Technician, type TechnicianJob, type Customer, type Contract, type ServiceHistory } from '@/lib/supabase'
 import { useAuth } from '@/lib/auth-context'
-import { COMPLAINT_STATUS_LABELS, complaintDisplayStatus, complaintHistoryDate, complaintHistoryNotes, complaintHistoryTitle, type Complaint } from '@/lib/complaints'
+import { COMPLAINT_STATUS_CLASSES, COMPLAINT_STATUS_LABELS, complaintDisplayStatus, complaintHistoryDate, complaintHistoryNotes, complaintHistoryTitle, type Complaint } from '@/lib/complaints'
 import {
   ArrowLeft, Phone, Wrench, Plus, CheckCircle2, Trash2, Pen,
   CalendarIcon, X, ScanBarcode, Camera, Loader2,
   Wallet, Receipt, IndianRupee, TrendingDown, TrendingUp,
   ImageIcon, MapPin, StickyNote, QrCode, CalendarDays, HandCoins,
-  EyeOff, Tag, Cpu, PackageOpen,
+  EyeOff, Tag, Cpu, PackageOpen, MessageSquareWarning, Play,
 } from 'lucide-react'
 import { toast } from 'sonner'
 import { AddTechnicianJobModal } from '@/components/add-technician-job-modal'
@@ -155,6 +155,11 @@ export default function TechnicianDetailPage() {
   // ── Core state ──────────────────────────────────────────────────────────
   const [technician, setTechnician] = useState<Technician | null>(null)
   const [assignedJobs, setAssignedJobs] = useState<JobWithCustomer[]>([])
+  // Open complaints assigned to this technician; once resolved they move to Job History
+  const [assignedComplaints, setAssignedComplaints] = useState<Complaint[]>([])
+  const [complaintToResolve, setComplaintToResolve] = useState<Complaint | null>(null)
+  const [complaintResolution, setComplaintResolution] = useState('')
+  const [complaintBusyId, setComplaintBusyId] = useState<string | null>(null)
   const [jobHistory, setJobHistory] = useState<HistoryDisplayItem[]>([])
   const [loading, setLoading] = useState(true)
   const [currentOrgId, setCurrentOrgId] = useState<string | null>(null)
@@ -546,21 +551,29 @@ export default function TechnicianDetailPage() {
         return !jobCompletionKeys.has(`${item.contractId}|${item.completedDate}`)
       })
 
-      // Complaints this technician raised or was assigned
+      // Complaints assigned to this technician: open ones are assigned jobs,
+      // resolved ones are part of the job history.
       const { data: complaintsData, error: complaintsError } = await supabase
         .from('complaints')
         .select('*')
         .eq('org_id', currentOrgId)
-        .or(`technician_id.eq.${technicianId},raised_by_technician_id.eq.${technicianId}`)
+        .eq('technician_id', technicianId)
 
       if (complaintsError) throw complaintsError
 
-      const historyFromComplaints: HistoryDisplayItem[] = ((complaintsData as Complaint[]) || []).map((c) => {
+      const technicianComplaints = (complaintsData as Complaint[]) || []
+      setAssignedComplaints(
+        technicianComplaints
+          .filter((c) => c.status !== 'resolved')
+          .sort((a, b) => a.complaint_date.localeCompare(b.complaint_date))
+      )
+
+      const historyFromComplaints: HistoryDisplayItem[] = technicianComplaints.filter((c) => c.status === 'resolved').map((c) => {
         const customer = c.customer_id ? (customersData as Customer[])?.find((cu) => cu.id === c.customer_id) : undefined
         return {
           id: `cmp-${c.id}`,
           completedDate: complaintHistoryDate(c),
-          title: `${complaintHistoryTitle(c)} (${COMPLAINT_STATUS_LABELS[complaintDisplayStatus(c)]})`,
+          title: complaintHistoryTitle(c),
           customerName: customer?.name || c.customer_name,
           source: 'complaint',
           notes: complaintHistoryNotes(c),
@@ -1020,6 +1033,83 @@ export default function TechnicianDetailPage() {
     setItemInputName(name)
     setShowSuggestions(false)
     document.getElementById('item-qty-input')?.focus()
+  }
+
+  // ── Complaint actions (assigned complaints) ───────────────────────────
+  /** Name saved as "resolved by" and on history entries. */
+  const getMyName = async (): Promise<string> => {
+    if (!user || !currentOrgId) return 'Team member'
+    if (role === 'technician') {
+      if (isOwnProfile && technician?.name) return technician.name
+      const { data } = await supabase
+        .from('technicians')
+        .select('name')
+        .eq('org_id', currentOrgId)
+        .eq('linked_user_id', user.id)
+        .maybeSingle()
+      return data?.name || user.email || 'Technician'
+    }
+    const [{ data: membership }, { data: profile }] = await Promise.all([
+      supabase.from('memberships').select('display_name').eq('user_id', user.id).eq('org_id', currentOrgId).maybeSingle(),
+      supabase.from('profiles').select('full_name').eq('id', user.id).maybeSingle(),
+    ])
+    return membership?.display_name || profile?.full_name || user.email || 'Team member'
+  }
+
+  const updateAssignedComplaint = async (
+    complaint: Complaint,
+    changes: Partial<Complaint>,
+    step: { kind: 'started' | 'resolved'; note: string | null },
+    successMsg: string
+  ): Promise<boolean> => {
+    if (!currentOrgId) return false
+    setComplaintBusyId(complaint.id)
+    try {
+      const myName = await getMyName()
+      const { error } = await supabase
+        .from('complaints')
+        .update(step.kind === 'resolved' ? { ...changes, resolved_by_name: myName } : changes)
+        .eq('id', complaint.id)
+        .eq('org_id', currentOrgId)
+      if (error) throw error
+      const { error: historyError } = await supabase.from('complaint_followups').insert({
+        org_id: currentOrgId,
+        complaint_id: complaint.id,
+        kind: step.kind,
+        note: step.note,
+        created_by_name: myName,
+      })
+      if (historyError) console.error('Error saving complaint history:', historyError)
+      toast.success(successMsg)
+      await loadTechnicianDetails()
+      return true
+    } catch (error) {
+      console.error('Error updating complaint:', error)
+      toast.error('Failed to update complaint')
+      return false
+    } finally {
+      setComplaintBusyId(null)
+    }
+  }
+
+  const handleStartComplaint = (complaint: Complaint) =>
+    updateAssignedComplaint(complaint, { status: 'in_progress' }, { kind: 'started', note: null }, 'Marked in progress')
+
+  const openResolveComplaint = (complaint: Complaint) => {
+    setComplaintToResolve(complaint)
+    setComplaintResolution('')
+  }
+
+  const handleResolveComplaint = async () => {
+    if (!complaintToResolve) return
+    const note = complaintResolution.trim() || null
+    const ok = await updateAssignedComplaint(
+      complaintToResolve,
+      { status: 'resolved', resolved_at: new Date().toISOString(), resolution_note: note, next_followup_date: null },
+      { kind: 'resolved', note },
+      'Complaint resolved and moved to job history'
+    )
+    if (ok) setComplaintToResolve(null)
   }
 
   // ── Job actions ────────────────────────────────────────────────────────
@@ -2198,6 +2288,9 @@ export default function TechnicianDetailPage() {
               </CardTitle>
               <CardDescription>
                 {assignedJobs.length} job{assignedJobs.length !== 1 ? 's' : ''} assigned to this technician
+                {assignedComplaints.length > 0 && (
+                  <> · {assignedComplaints.length} complaint{assignedComplaints.length !== 1 ? 's' : ''}</>
+                )}
               </CardDescription>
             </div>
             {role !== 'technician' && (
@@ -2208,7 +2301,7 @@ export default function TechnicianDetailPage() {
             )}
           </CardHeader>
           <CardContent>
-            {assignedJobs.length === 0 ? (
+            {assignedJobs.length === 0 && assignedComplaints.length === 0 ? (
               <div className="text-center py-8 text-muted-foreground">No jobs assigned to this technician</div>
             ) : (
               <div className="overflow-x-auto">
@@ -2268,6 +2361,50 @@ export default function TechnicianDetailPage() {
                         </TableCell>
                       </TableRow>
                     ))}
+                    {assignedComplaints.map((c) => {
+                      const status = complaintDisplayStatus(c)
+                      const busy = complaintBusyId === c.id
+                      return (
+                        <TableRow key={`cmp-${c.id}`}>
+                          <TableCell className="font-medium">
+                            <div className="flex items-center gap-2">
+                              <Badge variant="outline" className="shrink-0 border-amber-200 bg-amber-50 text-amber-800">Complaint</Badge>
+                              <span className="line-clamp-2">{c.problem_note}</span>
+                            </div>
+                          </TableCell>
+                          <TableCell>{c.assigned_at ? toLocalYMD(new Date(c.assigned_at)) : c.complaint_date}</TableCell>
+                          <TableCell>—</TableCell>
+                          <TableCell>{c.customer_name}</TableCell>
+                          <TableCell>
+                            <span className="text-sm text-muted-foreground line-clamp-2">
+                              {[c.contact_name, c.customer_phone].filter(Boolean).join(' · ') || '—'}
+                            </span>
+                          </TableCell>
+                          <TableCell>
+                            <Badge variant="outline" className={COMPLAINT_STATUS_CLASSES[status]}>{COMPLAINT_STATUS_LABELS[status]}</Badge>
+                          </TableCell>
+                          <TableCell>
+                            <div className="flex items-center gap-2">
+                              {c.status === 'assigned' && (
+                                <Button size="sm" variant="outline" className="gap-2" disabled={busy} onClick={() => handleStartComplaint(c)}>
+                                  {busy ? <Loader2 className="size-4 animate-spin" /> : <Play className="size-4" />}
+                                  Start
+                                </Button>
+                              )}
+                              <Button size="sm" variant="outline" className="gap-2" disabled={busy} onClick={() => openResolveComplaint(c)}>
+                                <CheckCircle2 className="size-4" />
+                                Resolve
+                              </Button>
+                              {c.customer_id && (
+                                <Button size="sm" variant="outline" onClick={() => c.customer_id && openCustomerInfo(c.customer_id)}>
+                                  View
+                                </Button>
+                              )}
+                            </div>
+                          </TableCell>
+                        </TableRow>
+                      )
+                    })}
                   </TableBody>
                 </Table>
               </div>
@@ -2287,6 +2424,9 @@ export default function TechnicianDetailPage() {
                 {assignedJobs.filter((j) => isJobOverdue(j.due_date)).length > 0 && (
                   <> · <span className="text-red-600 font-medium">{assignedJobs.filter((j) => isJobOverdue(j.due_date)).length} overdue</span></>
                 )}
+                {assignedComplaints.length > 0 && (
+                  <> · {assignedComplaints.length} complaint{assignedComplaints.length !== 1 ? 's' : ''}</>
+                )}
               </p>
             </div>
             {role !== 'technician' && (
@@ -2297,9 +2437,56 @@ export default function TechnicianDetailPage() {
             )}
           </div>
 
-          {assignedJobs.length === 0 ? (
+          {assignedJobs.length === 0 && assignedComplaints.length === 0 && (
             <div className="text-center py-8 text-muted-foreground">No jobs assigned to this technician</div>
-          ) : (
+          )}
+          {assignedComplaints.map((c) => {
+            const status = complaintDisplayStatus(c)
+            const busy = complaintBusyId === c.id
+            return (
+              <Card key={`cmp-${c.id}`}>
+                <CardHeader className="pb-3">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="flex min-w-0 items-center gap-3">
+                      <div className="flex size-11 shrink-0 items-center justify-center rounded-lg bg-amber-100">
+                        <MessageSquareWarning className="size-5 text-amber-700" />
+                      </div>
+                      <div className="min-w-0">
+                        <CardTitle className="truncate text-sm font-semibold">Complaint · {c.customer_name}</CardTitle>
+                        <CardDescription className="mt-0.5 truncate text-xs">
+                          {[c.contact_name, c.customer_phone].filter(Boolean).join(' · ') || 'No contact'}
+                        </CardDescription>
+                      </div>
+                    </div>
+                    <Badge variant="outline" className={`shrink-0 ${COMPLAINT_STATUS_CLASSES[status]}`}>{COMPLAINT_STATUS_LABELS[status]}</Badge>
+                  </div>
+                </CardHeader>
+                <CardContent className="space-y-3">
+                  <div className="grid grid-cols-2 gap-x-4 gap-y-2.5">
+                    <div><p className="text-xs text-muted-foreground">Complaint Date</p><p className="text-sm font-medium">{c.complaint_date}</p></div>
+                    <div><p className="text-xs text-muted-foreground">Assigned Date</p><p className="text-sm font-medium">{c.assigned_at ? toLocalYMD(new Date(c.assigned_at)) : '—'}</p></div>
+                    <div className="col-span-2"><p className="text-xs text-muted-foreground">Problem</p><p className="text-sm font-medium line-clamp-3">{c.problem_note}</p></div>
+                  </div>
+                  <div className="flex flex-wrap gap-2 border-t border-border pt-2">
+                    {c.status === 'assigned' && (
+                      <Button size="sm" variant="outline" className="gap-2" disabled={busy} onClick={() => handleStartComplaint(c)}>
+                        {busy ? <Loader2 className="size-4 animate-spin" /> : <Play className="size-4" />}
+                        Start
+                      </Button>
+                    )}
+                    <Button size="sm" variant="outline" className="gap-2" disabled={busy} onClick={() => openResolveComplaint(c)}>
+                      <CheckCircle2 className="size-4" />
+                      Resolve
+                    </Button>
+                    {c.customer_id && (
+                      <Button size="sm" variant="outline" onClick={() => c.customer_id && openCustomerInfo(c.customer_id)}>View</Button>
+                    )}
+                  </div>
+                </CardContent>
+              </Card>
+            )
+          })}
+          {assignedJobs.length > 0 && (
             assignedJobs.map((job) => (
               <Card key={job.id}>
                 <CardHeader className="pb-3">
@@ -2870,6 +3057,45 @@ export default function TechnicianDetailPage() {
                 </Button>
               </div>
             </div>
+          </DialogContent>
+        </Dialog>
+
+        {/* Resolve an assigned complaint: it then moves to Job History */}
+        <Dialog
+          open={!!complaintToResolve}
+          onOpenChange={(open) => { if (!open && !complaintBusyId) setComplaintToResolve(null) }}
+        >
+          <DialogContent className="sm:max-w-md">
+            <DialogHeader>
+              <DialogTitle>Resolve complaint</DialogTitle>
+            </DialogHeader>
+            {complaintToResolve && (
+              <div className="space-y-4">
+                <div className="rounded-md border bg-muted/40 p-3 text-sm">
+                  <p className="font-medium">{complaintToResolve.customer_name}</p>
+                  <p className="mt-1 text-muted-foreground line-clamp-3">{complaintToResolve.problem_note}</p>
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="tech-complaint-resolution">What was done (optional)</Label>
+                  <Textarea
+                    id="tech-complaint-resolution"
+                    value={complaintResolution}
+                    onChange={(e) => setComplaintResolution(e.target.value)}
+                    placeholder="e.g. Changed the filter, checked TDS"
+                    rows={3}
+                  />
+                </div>
+                <div className="flex justify-end gap-2">
+                  <Button variant="outline" disabled={!!complaintBusyId} onClick={() => setComplaintToResolve(null)}>
+                    Cancel
+                  </Button>
+                  <Button disabled={!!complaintBusyId} onClick={handleResolveComplaint}>
+                    {complaintBusyId && <Loader2 className="mr-2 size-4 animate-spin" />}
+                    Mark resolved
+                  </Button>
+                </div>
+              </div>
+            )}
           </DialogContent>
         </Dialog>
 
