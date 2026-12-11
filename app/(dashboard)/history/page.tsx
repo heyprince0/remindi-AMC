@@ -263,11 +263,12 @@ export default function ServiceHistoryPage() {
         representedKeys.add(dedupeKey)
       }
 
-      // ── Customer complaints ────────────────────────────────────────────
+      // ── Customer complaints: only resolved ones are service history ─────
       const { data: complaintsData, error: complaintsError } = await supabase
         .from('complaints')
         .select('*')
         .eq('org_id', currentOrgId)
+        .eq('status', 'resolved')
 
       if (complaintsError) console.error('Error loading complaints:', complaintsError)
 

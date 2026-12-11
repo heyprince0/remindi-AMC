@@ -137,6 +137,8 @@ export default function CustomerDetailPage() {
   const [contracts, setContracts] = useState<ContractDisplay[]>([])
   const [serviceHistory, setServiceHistory] = useState<ServiceRecord[]>([])
   const [combinedHistory, setCombinedHistory] = useState<HistoryDisplayItem[]>([])
+  // Complaints not resolved yet; once resolved they show in Service History
+  const [openComplaints, setOpenComplaints] = useState<(Complaint & { technicianName: string | null })[]>([])
   const [profile, setProfile] = useState<CompanyProfile | null>(null)
   const [loading, setLoading] = useState(true)
   const [currentOrgId, setCurrentOrgId] = useState<string | null>(null)
@@ -372,7 +374,8 @@ export default function CustomerDetailPage() {
         return !jobCompletionKeys.has(`${item.contractId}|${item.completedDate}`)
       })
 
-      // ── Complaints for this customer (any status, incl. raised by technicians) ─
+      // ── Complaints for this customer: open ones get their own section,
+      // resolved ones join the service history ─
       const { data: complaintsData, error: complaintsError } = await supabase
         .from('complaints')
         .select('*')
@@ -381,7 +384,15 @@ export default function CustomerDetailPage() {
 
       if (complaintsError) throw complaintsError
 
-      const historyFromComplaints: HistoryDisplayItem[] = ((complaintsData as Complaint[]) || []).map(c => ({
+      const customerComplaints = (complaintsData as Complaint[]) || []
+      setOpenComplaints(
+        customerComplaints
+          .filter(c => c.status !== 'resolved')
+          .sort((a, b) => b.complaint_date.localeCompare(a.complaint_date))
+          .map(c => ({ ...c, technicianName: c.technician_id ? (techNameMap[c.technician_id] || 'Unknown') : null }))
+      )
+
+      const historyFromComplaints: HistoryDisplayItem[] = customerComplaints.filter(c => c.status === 'resolved').map(c => ({
         id: `cmp-${c.id}`,
         completedDate: complaintHistoryDate(c),
         title: complaintHistoryTitle(c),
@@ -1410,6 +1421,50 @@ export default function CustomerDetailPage() {
             })
           )}
         </div>
+
+        {/* ════════════════════════════════════════════════════════════════
+            OPEN COMPLAINTS (resolved ones are in Service History)
+        ════════════════════════════════════════════════════════════════ */}
+
+        {openComplaints.length > 0 && (
+          <div className="space-y-2">
+            <div className="flex items-center justify-between">
+              <div>
+                <h2 className="font-semibold text-foreground flex items-center gap-2">
+                  <AlertTriangle className="size-4 text-amber-600" />
+                  Open Complaints
+                </h2>
+                <p className="text-xs text-muted-foreground mt-0.5">
+                  {openComplaints.length} complaint{openComplaints.length !== 1 ? 's' : ''} not resolved yet
+                </p>
+              </div>
+              <Button variant="outline" size="sm" className="gap-1" onClick={() => router.push('/complaints')}>
+                Complaints
+                <ArrowUpRight className="size-3.5" />
+              </Button>
+            </div>
+            <div className="grid gap-2 md:grid-cols-2">
+              {openComplaints.map(c => {
+                const status = complaintDisplayStatus(c)
+                return (
+                  <Card key={c.id} className="border-l-4 border-l-amber-400">
+                    <CardContent className="p-3 space-y-1.5">
+                      <div className="flex items-start justify-between gap-2">
+                        <p className="text-sm font-medium line-clamp-2">{c.problem_note}</p>
+                        <Badge variant="outline" className={`shrink-0 text-[11px] px-1.5 py-0 ${COMPLAINT_STATUS_CLASSES[status]}`}>
+                          {COMPLAINT_STATUS_LABELS[status]}
+                        </Badge>
+                      </div>
+                      <p className="text-xs text-muted-foreground">
+                        {formatDate(c.complaint_date)} · {c.technicianName ? `Technician: ${c.technicianName}` : 'No technician yet'}
+                      </p>
+                    </CardContent>
+                  </Card>
+                )
+              })}
+            </div>
+          </div>
+        )}
 
         {/* ════════════════════════════════════════════════════════════════
             SERVICE HISTORY SECTION
