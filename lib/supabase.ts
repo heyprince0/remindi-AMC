@@ -3,6 +3,83 @@ import { createClient } from '@supabase/supabase-js'
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL!
 const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
 
+// ─── Resilient fetch for database (REST) requests ─────────────────────────
+// Without this, a request to a busy database waits up to ~2 minutes and the
+// page stays on its loading spinner. Only /rest/v1/ calls are affected; auth,
+// storage and realtime go through the normal fetch untouched.
+//   • reads (GET/HEAD): 15 s limit, retried once on timeout / network error / 5xx
+//   • writes: 30 s limit, never retried (so nothing is saved twice)
+//   • identical reads that run at the same moment share one network request
+const READ_TIMEOUT_MS = 15_000
+const WRITE_TIMEOUT_MS = 30_000
+const RETRY_DELAY_MS = 800
+const RETRYABLE_STATUS = new Set([502, 503, 504, 520, 522, 524])
+
+const inflightReads = new Map<string, Promise<Response>>()
+
+function requestUrl(input: RequestInfo | URL): string {
+  if (typeof input === 'string') return input
+  if (input instanceof URL) return input.toString()
+  return input.url
+}
+
+async function fetchWithTimeout(
+  input: RequestInfo | URL,
+  init: RequestInit | undefined,
+  timeoutMs: number
+): Promise<Response> {
+  const controller = new AbortController()
+  const callerSignal = init?.signal
+  const onCallerAbort = () => controller.abort()
+  if (callerSignal) {
+    if (callerSignal.aborted) controller.abort()
+    else callerSignal.addEventListener('abort', onCallerAbort)
+  }
+  const timer = setTimeout(() => controller.abort(), timeoutMs)
+  try {
+    return await fetch(input, { ...init, signal: controller.signal })
+  } finally {
+    clearTimeout(timer)
+    callerSignal?.removeEventListener('abort', onCallerAbort)
+  }
+}
+
+async function readWithRetry(input: RequestInfo | URL, init: RequestInit | undefined): Promise<Response> {
+  try {
+    const res = await fetchWithTimeout(input, init, READ_TIMEOUT_MS)
+    if (!RETRYABLE_STATUS.has(res.status)) return res
+  } catch (err) {
+    // the caller cancelled on purpose: don't retry
+    if (init?.signal?.aborted) throw err
+  }
+  await new Promise((r) => setTimeout(r, RETRY_DELAY_MS))
+  return fetchWithTimeout(input, init, READ_TIMEOUT_MS)
+}
+
+const resilientFetch: typeof fetch = async (input, init) => {
+  const url = requestUrl(input)
+  if (!url.includes('/rest/v1/')) return fetch(input, init)
+
+  const method = (init?.method || (input instanceof Request ? input.method : 'GET')).toUpperCase()
+  if (method !== 'GET' && method !== 'HEAD') {
+    return fetchWithTimeout(input, init, WRITE_TIMEOUT_MS)
+  }
+
+  // Requests with their own abort signal are not shared.
+  if (init?.signal) return readWithRetry(input, init)
+
+  const headers = new Headers(init?.headers)
+  const key = [method, url, headers.get('authorization') || '', headers.get('accept') || '', headers.get('prefer') || ''].join('|')
+
+  let shared = inflightReads.get(key)
+  if (!shared) {
+    shared = readWithRetry(input, init).finally(() => inflightReads.delete(key))
+    inflightReads.set(key, shared)
+  }
+  const res = await shared
+  return res.clone()
+}
+
 export const supabase = createClient(
   supabaseUrl,
   supabaseAnonKey,
@@ -12,6 +89,9 @@ export const supabase = createClient(
       autoRefreshToken: true,
       detectSessionInUrl: true,
       storageKey: 'remindi-auth-token',
+    },
+    global: {
+      fetch: resilientFetch,
     },
   }
 )
