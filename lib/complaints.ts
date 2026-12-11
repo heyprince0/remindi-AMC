@@ -6,13 +6,23 @@ export type ComplaintStatus = 'not_assigned' | 'assigned' | 'in_progress' | 'res
 
 export type ComplaintRaisedByRole = 'owner' | 'admin' | 'member' | 'technician'
 
+export type ComplaintChannel = 'whatsapp' | 'call' | 'mail' | 'in_person' | 'other'
+
 export type Complaint = {
   id: string
   org_id: string
   customer_id: string | null
   customer_name: string
   customer_phone: string | null
+  /** Person who reported it (e.g. "HR", "Rahul sinde"); the customer is the company/site. */
+  contact_name: string | null
+  /** Day the customer complained (YYYY-MM-DD). */
+  complaint_date: string
+  channel: ComplaintChannel | null
   problem_note: string
+  /** Free follow-up notes. */
+  remarks: string | null
+  import_batch_id: string | null
   status: ComplaintStatus
   technician_id: string | null
   assigned_at: string | null
@@ -39,6 +49,14 @@ export const COMPLAINT_STATUS_CLASSES: Record<ComplaintStatus, string> = {
   resolved: 'bg-emerald-100 text-emerald-800 border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-200 dark:border-emerald-900',
 }
 
+export const COMPLAINT_CHANNEL_LABELS: Record<ComplaintChannel, string> = {
+  whatsapp: 'WhatsApp',
+  call: 'Call',
+  mail: 'Mail',
+  in_person: 'In person',
+  other: 'Other',
+}
+
 export const COMPLAINT_ROLE_LABELS: Record<ComplaintRaisedByRole, string> = {
   owner: 'Owner',
   admin: 'Admin',
@@ -55,9 +73,22 @@ export function complaintDisplayStatus(c: Pick<Complaint, 'status' | 'technician
   return c.status
 }
 
-/** Date a complaint sits at in history lists: resolved date, else the day it was raised (YYYY-MM-DD). */
-export function complaintHistoryDate(c: Pick<Complaint, 'resolved_at' | 'created_at'>): string {
-  return (c.resolved_at || c.created_at).split('T')[0]
+/** Date a complaint sits at in history lists: resolved date, else the day the customer complained (YYYY-MM-DD). */
+export function complaintHistoryDate(c: Pick<Complaint, 'resolved_at' | 'complaint_date'>): string {
+  return c.resolved_at ? toLocalDateKey(new Date(c.resolved_at)) : c.complaint_date
+}
+
+/** YYYY-MM-DD in the browser's local time. */
+export function toLocalDateKey(d: Date): string {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
+
+/** "05 Dec 2026" from a YYYY-MM-DD key (no time-zone shift). */
+export function formatComplaintDate(key: string | null | undefined): string {
+  if (!key) return '—'
+  const [y, m, d] = key.split('T')[0].split('-').map(Number)
+  if (!y || !m || !d) return key
+  return new Date(y, m - 1, d).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })
 }
 
 /** Short title for history lists. */
@@ -69,11 +100,11 @@ export function complaintHistoryTitle(c: Pick<Complaint, 'problem_note'>): strin
 /** Notes text for history lists: problem, who raised it, and the resolution if any. */
 export function complaintHistoryNotes(c: Complaint): string {
   const raisedBy = `${c.created_by_name} (${COMPLAINT_ROLE_LABELS[c.created_by_role] ?? c.created_by_role})`
-  const parts = [
-    `Problem: ${c.problem_note}`,
-    `Raised by ${raisedBy}`,
-    `Status: ${COMPLAINT_STATUS_LABELS[complaintDisplayStatus(c)]}`,
-  ]
+  const parts = [`Problem: ${c.problem_note}`]
+  if (c.contact_name) parts.push(`Contact: ${c.contact_name}`)
+  parts.push(`Raised by ${raisedBy}${c.channel ? ` via ${COMPLAINT_CHANNEL_LABELS[c.channel]}` : ''}`)
+  parts.push(`Status: ${COMPLAINT_STATUS_LABELS[complaintDisplayStatus(c)]}`)
   if (c.resolution_note) parts.push(`Resolution: ${c.resolution_note}`)
+  if (c.remarks) parts.push(`Remarks: ${c.remarks}`)
   return parts.join('\n')
 }

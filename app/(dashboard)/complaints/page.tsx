@@ -24,13 +24,16 @@ import { CustomerLookup, type CustomerLookupRecord } from "@/components/customer
 import { supabase } from "@/lib/supabase"
 import { useAuth } from "@/lib/auth-context"
 import {
-  COMPLAINT_ROLE_LABELS, COMPLAINT_STATUS_CLASSES, COMPLAINT_STATUS_LABELS,
-  complaintDisplayStatus,
-  type Complaint, type ComplaintRaisedByRole, type ComplaintStatus,
+  COMPLAINT_CHANNEL_LABELS, COMPLAINT_ROLE_LABELS, COMPLAINT_STATUS_CLASSES, COMPLAINT_STATUS_LABELS,
+  complaintDisplayStatus, formatComplaintDate, toLocalDateKey,
+  type Complaint, type ComplaintChannel, type ComplaintRaisedByRole, type ComplaintStatus,
 } from "@/lib/complaints"
+import { exportComplaintsXlsx } from "@/lib/complaint-import"
+import { ImportComplaintsDialog } from "@/components/complaints/import-complaints-dialog"
+import { ComplaintsOverview } from "@/components/complaints/complaints-overview"
 import {
-  CheckCircle2, Loader2, MessageSquareWarning, Phone, Play, Plus, RotateCcw,
-  Search, Trash2, UserCheck, Wrench,
+  CheckCircle2, Download, Loader2, MessageSquareWarning, Phone, Play, Plus, RotateCcw,
+  Search, StickyNote, Trash2, Upload, UserCheck, Wrench,
 } from "lucide-react"
 import { toast } from "sonner"
 
@@ -38,6 +41,7 @@ type TechnicianOption = { id: string; name: string }
 type StatusFilter = "all" | ComplaintStatus
 
 const UNASSIGNED = "__none__"
+const NO_CHANNEL = "__none__"
 
 function formatDate(iso: string) {
   return new Date(iso).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })
@@ -64,9 +68,17 @@ export default function ComplaintsPage() {
   const [customerName, setCustomerName] = useState("")
   const [selectedCustomer, setSelectedCustomer] = useState<CustomerLookupRecord | null>(null)
   const [customerPhone, setCustomerPhone] = useState("")
+  const [contactName, setContactName] = useState("")
+  const [complaintDate, setComplaintDate] = useState(() => toLocalDateKey(new Date()))
+  const [channel, setChannel] = useState<string>(NO_CHANNEL)
   const [problemNote, setProblemNote] = useState("")
   const [newTechnicianId, setNewTechnicianId] = useState<string>(UNASSIGNED)
   const [saving, setSaving] = useState(false)
+
+  // Import / follow-up note
+  const [importOpen, setImportOpen] = useState(false)
+  const [noteTarget, setNoteTarget] = useState<Complaint | null>(null)
+  const [noteText, setNoteText] = useState("")
 
   // Assign / resolve / delete
   const [assignTarget, setAssignTarget] = useState<Complaint | null>(null)
@@ -120,6 +132,7 @@ export default function ComplaintsPage() {
         .from("complaints")
         .select("*")
         .eq("org_id", orgId)
+        .order("complaint_date", { ascending: false })
         .order("created_at", { ascending: false })
 
       // Technicians see the complaints assigned to them or raised by them
@@ -169,7 +182,7 @@ export default function ComplaintsPage() {
     return complaints.filter((c) => {
       if (statusFilter !== "all" && complaintDisplayStatus(c) !== statusFilter) return false
       if (!term) return true
-      return [c.customer_name, c.customer_phone, c.problem_note, c.created_by_name, technicianName(c.technician_id)]
+      return [c.customer_name, c.customer_phone, c.contact_name, c.problem_note, c.remarks, c.created_by_name, technicianName(c.technician_id)]
         .some((v) => v?.toLowerCase().includes(term))
     })
   }, [complaints, statusFilter, searchTerm, technicianName])
@@ -179,6 +192,9 @@ export default function ComplaintsPage() {
     setCustomerName("")
     setSelectedCustomer(null)
     setCustomerPhone("")
+    setContactName("")
+    setComplaintDate(toLocalDateKey(new Date()))
+    setChannel(NO_CHANNEL)
     setProblemNote("")
     setNewTechnicianId(UNASSIGNED)
   }
@@ -220,6 +236,9 @@ export default function ComplaintsPage() {
         customer_id: selectedCustomer.id,
         customer_name: selectedCustomer.name,
         customer_phone: customerPhone.trim() || null,
+        contact_name: contactName.trim() || null,
+        complaint_date: complaintDate || toLocalDateKey(new Date()),
+        channel: channel === NO_CHANNEL ? null : channel,
         problem_note: problemNote.trim(),
         status: assignNow ? "assigned" : "not_assigned",
         technician_id: assignNow ? newTechnicianId : null,
@@ -330,6 +349,38 @@ export default function ComplaintsPage() {
     }
   }
 
+  // Follow-up notes are added to the end of the remarks, dated
+  const openNote = (complaint: Complaint) => {
+    setNoteTarget(complaint)
+    setNoteText("")
+  }
+
+  const handleAddNote = async () => {
+    if (!noteTarget || !noteText.trim()) return
+    const today = new Date().toLocaleDateString("en-IN", { day: "2-digit", month: "2-digit", year: "numeric" })
+    const line = `${today} (${me?.name ?? "—"}): ${noteText.trim()}`
+    const ok = await updateComplaint(
+      noteTarget,
+      { remarks: noteTarget.remarks ? `${noteTarget.remarks}\n${line}` : line },
+      "Note added"
+    )
+    if (ok) setNoteTarget(null)
+  }
+
+  const handleExport = () => {
+    if (visibleComplaints.length === 0) {
+      toast.error("No complaints to export")
+      return
+    }
+    try {
+      exportComplaintsXlsx(visibleComplaints, technicianName)
+      toast.success("Excel exported")
+    } catch (error) {
+      console.error("Error exporting complaints:", error)
+      toast.error("Failed to export Excel")
+    }
+  }
+
   // Technicians may move forward only the complaints assigned to them
   const canProgress = (c: Complaint) =>
     isStaff || (isTechnician && !!me?.technicianId && c.technician_id === me.technicianId)
@@ -351,11 +402,30 @@ export default function ComplaintsPage() {
                 : "Every customer complaint in one place: add, assign and track it to resolution"}
             </p>
           </div>
-          <Button onClick={openAdd} disabled={!me || technicianNotLinked}>
-            <Plus className="mr-2 size-4" />
-            Add Complaint
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            {isStaff && (
+              <>
+                <Button variant="outline" onClick={() => setImportOpen(true)} disabled={!me || !orgId}>
+                  <Upload className="mr-2 size-4" />
+                  Import
+                </Button>
+                <Button variant="outline" onClick={handleExport} disabled={pageLoading}>
+                  <Download className="mr-2 size-4" />
+                  Export
+                </Button>
+              </>
+            )}
+            <Button onClick={openAdd} disabled={!me || technicianNotLinked}>
+              <Plus className="mr-2 size-4" />
+              Add Complaint
+            </Button>
+          </div>
         </div>
+
+        {/* Overview (office staff) */}
+        {isStaff && (
+          <ComplaintsOverview complaints={complaints} technicians={technicians} loading={pageLoading} />
+        )}
 
         {/* Search + status filter */}
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
@@ -444,14 +514,14 @@ export default function ComplaintsPage() {
                         ) : (
                           <p className="font-semibold">{c.customer_name}</p>
                         )}
-                        {c.customer_phone && (
-                          <a
-                            href={`tel:${c.customer_phone}`}
-                            className="mt-0.5 flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
-                          >
-                            <Phone className="size-3.5" /> {c.customer_phone}
-                          </a>
-                        )}
+                        <div className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-sm text-muted-foreground">
+                          {c.contact_name && <span>{c.contact_name}</span>}
+                          {c.customer_phone && (
+                            <a href={`tel:${c.customer_phone}`} className="flex items-center gap-1 hover:text-foreground">
+                              <Phone className="size-3.5" /> {c.customer_phone}
+                            </a>
+                          )}
+                        </div>
                       </div>
                       <Badge variant="outline" className={COMPLAINT_STATUS_CLASSES[status]}>
                         {COMPLAINT_STATUS_LABELS[status]}
@@ -466,9 +536,16 @@ export default function ComplaintsPage() {
                       </p>
                     )}
 
+                    {c.remarks && (
+                      <p className="whitespace-pre-wrap border-l-2 pl-3 text-sm text-muted-foreground">{c.remarks}</p>
+                    )}
+
                     <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
+                      <span className="font-medium text-foreground">{formatComplaintDate(c.complaint_date)}</span>
+                      {c.channel && <span>via {COMPLAINT_CHANNEL_LABELS[c.channel]}</span>}
                       <span>
-                        Added by {c.created_by_name} ({COMPLAINT_ROLE_LABELS[c.created_by_role] ?? c.created_by_role}) · {formatDate(c.created_at)}
+                        Added by {c.created_by_name} ({COMPLAINT_ROLE_LABELS[c.created_by_role] ?? c.created_by_role})
+                        {c.import_batch_id ? " · imported" : ""}
                       </span>
                       <span className="flex items-center gap-1">
                         <Wrench className="size-3" />
@@ -494,6 +571,12 @@ export default function ComplaintsPage() {
                         <Button size="sm" variant="outline" disabled={busy} onClick={() => openResolve(c)}>
                           <CheckCircle2 className="mr-1.5 size-4" />
                           Resolve
+                        </Button>
+                      )}
+                      {(isStaff || canProgress(c)) && (
+                        <Button size="sm" variant="ghost" disabled={busy} onClick={() => openNote(c)}>
+                          <StickyNote className="mr-1.5 size-4" />
+                          Add note
                         </Button>
                       )}
                       {isStaff && c.status === "resolved" && (
@@ -562,6 +645,43 @@ export default function ComplaintsPage() {
                 onChange={(e) => setCustomerPhone(e.target.value)}
                 placeholder="Phone number for this complaint"
               />
+            </div>
+
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div className="space-y-2">
+                <Label htmlFor="complaint-contact">Contact person</Label>
+                <Input
+                  id="complaint-contact"
+                  value={contactName}
+                  onChange={(e) => setContactName(e.target.value)}
+                  placeholder="Who reported it, e.g. HR"
+                />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="complaint-date">Complaint date</Label>
+                <Input
+                  id="complaint-date"
+                  type="date"
+                  value={complaintDate}
+                  max={toLocalDateKey(new Date())}
+                  onChange={(e) => setComplaintDate(e.target.value)}
+                />
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="complaint-channel">Received via</Label>
+              <Select value={channel} onValueChange={setChannel}>
+                <SelectTrigger id="complaint-channel">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={NO_CHANNEL}>Not specified</SelectItem>
+                  {(Object.keys(COMPLAINT_CHANNEL_LABELS) as ComplaintChannel[]).map((ch) => (
+                    <SelectItem key={ch} value={ch}>{COMPLAINT_CHANNEL_LABELS[ch]}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </div>
 
             <div className="space-y-2">
@@ -668,6 +788,47 @@ export default function ComplaintsPage() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      {/* Follow-up note */}
+      <Dialog open={!!noteTarget} onOpenChange={(open) => { if (!open && !busyId) setNoteTarget(null) }}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Add follow-up note</DialogTitle>
+            <DialogDescription>{noteTarget?.customer_name}: {noteTarget?.problem_note}</DialogDescription>
+          </DialogHeader>
+          <div className="space-y-2">
+            <Label htmlFor="followup-note">Note</Label>
+            <Textarea
+              id="followup-note"
+              value={noteText}
+              onChange={(e) => setNoteText(e.target.value)}
+              placeholder="e.g. Called customer, visit fixed for tomorrow"
+              rows={3}
+            />
+            <p className="text-xs text-muted-foreground">Saved with today’s date and your name.</p>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setNoteTarget(null)} disabled={!!busyId}>Cancel</Button>
+            <Button onClick={handleAddNote} disabled={!noteText.trim() || !!busyId}>
+              {busyId && <Loader2 className="mr-2 size-4 animate-spin" />}
+              Save note
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Import */}
+      {isStaff && orgId && me && (
+        <ImportComplaintsDialog
+          open={importOpen}
+          onOpenChange={setImportOpen}
+          orgId={orgId}
+          technicians={technicians}
+          existingComplaints={complaints}
+          importer={{ name: me.name, role: me.role }}
+          onImported={load}
+        />
+      )}
 
       {/* Delete */}
       <AlertDialog open={!!deleteTarget} onOpenChange={(open) => { if (!open) setDeleteTarget(null) }}>
