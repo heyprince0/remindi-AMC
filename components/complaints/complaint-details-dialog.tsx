@@ -246,11 +246,19 @@ export function ComplaintDetailsDialog({
                 {complaint.import_batch_id ? " · imported" : ""}
               </dd>
             </div>
-            {complaint.resolved_at && (
-              <div>
-                <dt className="text-xs text-muted-foreground">Resolved on</dt>
-                <dd>{formatComplaintDate(toLocalDateKey(new Date(complaint.resolved_at)))}</dd>
-              </div>
+            {complaint.status === "resolved" && (
+              <>
+                <div>
+                  <dt className="text-xs text-muted-foreground">Resolved on</dt>
+                  <dd>
+                    {complaint.resolved_at ? formatComplaintDate(toLocalDateKey(new Date(complaint.resolved_at))) : "Not recorded"}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-xs text-muted-foreground">Resolved by</dt>
+                  <dd>{complaint.resolved_by_name || "Not recorded"}</dd>
+                </div>
+              </>
             )}
           </dl>
           {complaint.status === "resolved" && complaint.resolution_note && (

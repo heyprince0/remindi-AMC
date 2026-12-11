@@ -236,7 +236,7 @@ export function ImportComplaintsDialog({
   }
 
   const statusFor = (row: ImportRow, technicianId: string | null): { status: ComplaintStatus; resolvedAt: string | null } => {
-    const s: ImportStatus = row.status ?? (row.resolvedDate ? "resolved" : defaultStatus)
+    const s: ImportStatus = row.status ?? (row.resolvedDate || row.resolvedBy ? "resolved" : defaultStatus)
     if (s === "resolved") return { status: "resolved", resolvedAt: row.resolvedDate ? noonIso(row.resolvedDate) : null }
     if (!technicianId) return { status: "not_assigned", resolvedAt: null }
     return { status: s === "in_progress" ? "in_progress" : "assigned", resolvedAt: null }
@@ -277,6 +277,11 @@ export function ImportComplaintsDialog({
         const { status, resolvedAt } = statusFor(row, technicianId)
         const remarks = [row.remarks]
         if (row.technicianText && !technicianId) remarks.push(`Handled by (from sheet): ${row.technicianText}`)
+        // Resolver: the sheet's "Resolved by", else the technician who handled it
+        const resolvedBy = status === "resolved"
+          ? row.resolvedBy || (technicianId ? technicians.find((t) => t.id === technicianId)?.name ?? null : row.technicianText)
+          : null
+        if (row.resolvedBy && status !== "resolved") remarks.push(`Resolved by (from sheet): ${row.resolvedBy}`)
         return {
           org_id: orgId,
           customer_id: customer?.id ?? null,
@@ -290,6 +295,7 @@ export function ImportComplaintsDialog({
           technician_id: technicianId,
           assigned_at: technicianId ? noonIso(row.complaintDate) : null,
           resolved_at: resolvedAt,
+          resolved_by_name: resolvedBy,
           resolution_note: row.resolution,
           remarks: remarks.filter(Boolean).join("\n") || null,
           created_by_name: importer.name,

@@ -383,6 +383,7 @@ export default function ComplaintsPage() {
       {
         status: "resolved",
         resolved_at: new Date().toISOString(),
+        resolved_by_name: me?.name ?? null,
         resolution_note: resolutionNote.trim() || null,
         // Nothing left to follow up
         next_followup_date: null,
@@ -396,7 +397,7 @@ export default function ComplaintsPage() {
   const handleReopen = (complaint: Complaint) =>
     updateComplaint(
       complaint,
-      { status: complaint.technician_id ? "assigned" : "not_assigned", resolved_at: null, resolution_note: null },
+      { status: complaint.technician_id ? "assigned" : "not_assigned", resolved_at: null, resolved_by_name: null, resolution_note: null },
       "Complaint reopened",
       // Keep what was done before in the history
       { kind: "reopened", note: complaint.resolution_note ? `Earlier resolution: ${complaint.resolution_note}` : null }
@@ -668,7 +669,11 @@ export default function ComplaintsPage() {
                         <Wrench className="size-3" />
                         {techName ?? "No technician"}
                       </span>
-                      {c.resolved_at && <span>Resolved {formatDate(c.resolved_at)}</span>}
+                      {c.status === "resolved" && (c.resolved_at || c.resolved_by_name) && (
+                        <span>
+                          Resolved{c.resolved_at ? ` ${formatDate(c.resolved_at)}` : ""}{c.resolved_by_name ? ` by ${c.resolved_by_name}` : ""}
+                        </span>
+                      )}
                     </div>
 
                     <div className="flex flex-wrap gap-2">
