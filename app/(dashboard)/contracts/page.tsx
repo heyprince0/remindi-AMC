@@ -68,6 +68,7 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { toast } from "sonner"
 import { AddContractModal } from "@/components/add-contract-modal"
+import { ContractsOverview } from "@/components/contracts/contracts-overview"
 import Link from "next/link"
 import LimitReachedModal, { LimitModalType } from "@/components/billing/limit-reached-modal"
 import PlanSelectionModal from "@/components/billing/PlanSelectionModal"
@@ -969,6 +970,11 @@ export default function ContractsPage() {
             )}
           </div>
         </div>
+
+        {/* Overview (office staff) */}
+        {!isTechnician && (
+          <ContractsOverview contracts={contracts} loading={loading} />
+        )}
 
         {/* Hidden file input (shared) */}
         <input
