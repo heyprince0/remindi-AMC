@@ -39,7 +39,7 @@ import { ComplaintsOverview } from "@/components/complaints/complaints-overview"
 import { ComplaintDetailsDialog, type NewFollowup } from "@/components/complaints/complaint-details-dialog"
 import {
   ArrowUpRight, CalendarClock, CheckCircle2, Download, Eye, Loader2, MessageSquare, MessageSquareWarning,
-  MoreHorizontal, Phone, Play, Plus, RotateCcw, Search, Trash2, Upload, UserCheck, Wrench,
+  MoreHorizontal, Pencil, Phone, Play, Plus, RotateCcw, Search, Trash2, Upload, UserCheck, Wrench,
 } from "lucide-react"
 import { toast } from "sonner"
 
@@ -83,6 +83,10 @@ export default function ComplaintsPage() {
   const [problemNote, setProblemNote] = useState("")
   const [newTechnicianId, setNewTechnicianId] = useState<string>(UNASSIGNED)
   const [saving, setSaving] = useState(false)
+  // Edit complaint: the same form, filled from this complaint
+  const [editTarget, setEditTarget] = useState<Complaint | null>(null)
+  const [remarksText, setRemarksText] = useState("")
+  const [resolutionText, setResolutionText] = useState("")
 
   // Import / details popup
   const [importOpen, setImportOpen] = useState(false)
@@ -270,12 +274,35 @@ export default function ComplaintsPage() {
     setChannel(NO_CHANNEL)
     setProblemNote("")
     setNewTechnicianId(UNASSIGNED)
+    setRemarksText("")
+    setResolutionText("")
   }
 
   const openAdd = () => {
+    setEditTarget(null)
     resetAddForm()
     setAddOpen(true)
   }
+
+  const openEdit = (c: Complaint) => {
+    setEditTarget(c)
+    setCustomerName(c.customer_name)
+    setSelectedCustomer(
+      c.customer_id ? { id: c.customer_id, name: c.customer_name, phone: c.customer_phone, address: null } : null
+    )
+    setCustomerPhone(c.customer_phone ?? "")
+    setContactName(c.contact_name ?? "")
+    setComplaintDate(c.complaint_date)
+    setChannel(c.channel ?? NO_CHANNEL)
+    setProblemNote(c.problem_note)
+    setNewTechnicianId(UNASSIGNED)
+    setRemarksText(c.remarks ?? "")
+    setResolutionText(c.resolution_note ?? "")
+    setAddOpen(true)
+  }
+
+  // Staff edit any complaint; technicians the ones they added
+  const canEdit = (c: Complaint) => isStaff || isAddedByMe(c)
 
   const handleCustomerSelect = (customer: CustomerLookupRecord) => {
     setSelectedCustomer(customer)
@@ -289,9 +316,77 @@ export default function ComplaintsPage() {
     setCustomerPhone("")
   }
 
+  // Saves only the fields that changed and records them in the history
+  const handleEdit = async (target: Complaint) => {
+    // An imported complaint may not be linked to a saved customer: keeping its
+    // name unchanged is fine; a different name must be picked from the list.
+    const keepUnlinked = !selectedCustomer && !target.customer_id && customerName.trim() === target.customer_name
+    if (!selectedCustomer && !keepUnlinked) {
+      toast.error("Pick a customer from the list, or add them as a new customer")
+      return
+    }
+    if (!problemNote.trim()) {
+      toast.error("Describe the problem")
+      return
+    }
+
+    const next: Partial<Complaint> = {
+      customer_id: selectedCustomer ? selectedCustomer.id : target.customer_id,
+      customer_name: selectedCustomer ? selectedCustomer.name : target.customer_name,
+      customer_phone: customerPhone.trim() || null,
+      contact_name: contactName.trim() || null,
+      complaint_date: complaintDate || target.complaint_date,
+      channel: channel === NO_CHANNEL ? null : (channel as ComplaintChannel),
+      problem_note: problemNote.trim(),
+      remarks: remarksText.trim() || null,
+      ...(target.status === "resolved" ? { resolution_note: resolutionText.trim() || null } : {}),
+    }
+    const labels: Partial<Record<keyof Complaint, string>> = {
+      customer_phone: "phone",
+      contact_name: "contact person",
+      complaint_date: "complaint date",
+      channel: "source",
+      problem_note: "problem",
+      remarks: "notes",
+      resolution_note: "what was done",
+    }
+
+    const changes: Partial<Complaint> = {}
+    const changed: string[] = []
+    if (next.customer_id !== target.customer_id || next.customer_name !== target.customer_name) {
+      Object.assign(changes, { customer_id: next.customer_id, customer_name: next.customer_name })
+      changed.push(`customer (${target.customer_name} → ${next.customer_name})`)
+    }
+    for (const key of Object.keys(labels) as (keyof Complaint)[]) {
+      if (!(key in next)) continue
+      if ((next[key] ?? null) !== (target[key] ?? null)) {
+        Object.assign(changes, { [key]: next[key] })
+        changed.push(labels[key]!)
+      }
+    }
+
+    if (changed.length === 0) {
+      toast.info("Nothing changed")
+      setAddOpen(false)
+      return
+    }
+
+    setSaving(true)
+    const ok = await updateComplaint(target, changes, "Complaint updated", {
+      kind: "edited",
+      note: `Changed ${changed.join(", ")}`,
+    })
+    setSaving(false)
+    if (ok) setAddOpen(false)
+  }
+
   const handleAdd = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!orgId || !me) return
+    if (editTarget) {
+      await handleEdit(editTarget)
+      return
+    }
     if (!selectedCustomer) {
       toast.error("Pick a customer from the list, or add them as a new customer")
       return
@@ -858,6 +953,19 @@ export default function ComplaintsPage() {
                           </Button>
                         </>
                       )}
+                      {canEdit(c) && (
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          className="size-9 text-muted-foreground hover:text-foreground"
+                          disabled={busy}
+                          onClick={() => openEdit(c)}
+                          title="Edit"
+                          aria-label="Edit complaint"
+                        >
+                          <Pencil className="size-4" />
+                        </Button>
+                      )}
                       {isStaff && (
                         <Button
                           variant="ghost"
@@ -984,6 +1092,12 @@ export default function ComplaintsPage() {
                         <Eye className="mr-1.5 size-4" />
                         {isStaff || canProgress(c) ? "Details & follow-up" : "Details"}
                       </Button>
+                      {canEdit(c) && (
+                        <Button size="sm" variant="ghost" disabled={busy} onClick={() => openEdit(c)}>
+                          <Pencil className="mr-1.5 size-4" />
+                          Edit
+                        </Button>
+                      )}
                       {isStaff && c.status === "resolved" && (
                         <Button size="sm" variant="ghost" disabled={busy} onClick={() => handleReopen(c)}>
                           <RotateCcw className="mr-1.5 size-4" />
@@ -1029,8 +1143,12 @@ export default function ComplaintsPage() {
       <Dialog open={addOpen} onOpenChange={(open) => { if (!saving) setAddOpen(open) }}>
         <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
           <DialogHeader>
-            <DialogTitle>Add Complaint</DialogTitle>
-            <DialogDescription>Search the customer, or add them if they are new.</DialogDescription>
+            <DialogTitle>{editTarget ? "Edit complaint" : "Add Complaint"}</DialogTitle>
+            <DialogDescription>
+              {editTarget
+                ? "Change any detail. What you change is recorded in the complaint's history."
+                : "Search the customer, or add them if they are new."}
+            </DialogDescription>
           </DialogHeader>
           <form onSubmit={handleAdd} className="space-y-4">
             <div className="space-y-2">
@@ -1050,9 +1168,13 @@ export default function ComplaintsPage() {
                 orgId={orgId}
                 selectedId={selectedCustomer?.id ?? null}
               />
-              {selectedCustomer && (
+              {selectedCustomer ? (
                 <p className="text-xs font-medium text-emerald-600">✓ Customer selected</p>
-              )}
+              ) : editTarget && !editTarget.customer_id && customerName.trim() === editTarget.customer_name ? (
+                <p className="text-xs text-muted-foreground">
+                  Not linked to a saved customer (imported). Pick one from the list to link it, or leave it as is.
+                </p>
+              ) : null}
             </div>
 
             <div className="space-y-2">
@@ -1116,7 +1238,33 @@ export default function ComplaintsPage() {
               />
             </div>
 
-            {isStaff && (
+            {editTarget && (
+              <div className="space-y-2">
+                <Label htmlFor="complaint-remarks">Notes</Label>
+                <Textarea
+                  id="complaint-remarks"
+                  value={remarksText}
+                  onChange={(e) => setRemarksText(e.target.value)}
+                  placeholder="Earlier notes, e.g. from the spreadsheet"
+                  rows={3}
+                />
+              </div>
+            )}
+
+            {editTarget?.status === "resolved" && (
+              <div className="space-y-2">
+                <Label htmlFor="complaint-resolution">What was done</Label>
+                <Textarea
+                  id="complaint-resolution"
+                  value={resolutionText}
+                  onChange={(e) => setResolutionText(e.target.value)}
+                  rows={2}
+                />
+              </div>
+            )}
+
+            {/* Technician and status change with their own buttons */}
+            {isStaff && !editTarget && (
               <div className="space-y-2">
                 <Label htmlFor="complaint-technician">Assign technician (optional)</Label>
                 <Select value={newTechnicianId} onValueChange={setNewTechnicianId}>
@@ -1139,7 +1287,7 @@ export default function ComplaintsPage() {
               </Button>
               <Button type="submit" disabled={saving}>
                 {saving && <Loader2 className="mr-2 size-4 animate-spin" />}
-                Add Complaint
+                {editTarget ? "Save changes" : "Add Complaint"}
               </Button>
             </DialogFooter>
           </form>
@@ -1221,6 +1369,8 @@ export default function ComplaintsPage() {
         onStart={handleStart}
         onResolve={openResolve}
         onReopen={handleReopen}
+        canEdit={detailsComplaint ? canEdit(detailsComplaint) : false}
+        onEdit={openEdit}
         onAddFollowup={handleAddFollowup}
       />
 

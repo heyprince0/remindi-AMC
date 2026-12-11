@@ -42,7 +42,7 @@ export type Complaint = {
 /** Entries staff add by hand. */
 export type FollowupManualKind = 'call' | 'whatsapp' | 'visit' | 'note'
 /** Steps the app records by itself. */
-export type FollowupAutoKind = 'created' | 'assigned' | 'started' | 'resolved' | 'reopened'
+export type FollowupAutoKind = 'created' | 'assigned' | 'started' | 'resolved' | 'reopened' | 'edited'
 export type FollowupKind = FollowupManualKind | FollowupAutoKind
 
 /** One line of a complaint's history (table `complaint_followups`). Never edited. */
@@ -70,6 +70,7 @@ export const FOLLOWUP_KIND_LABELS: Record<FollowupKind, string> = {
   started: 'Work started',
   resolved: 'Resolved',
   reopened: 'Reopened',
+  edited: 'Edited',
 }
 
 export type FollowupDueState = 'late' | 'today' | 'upcoming'
