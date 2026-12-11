@@ -72,17 +72,42 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return () => subscription?.unsubscribe()
   }, [])
 
+  // Keyed on the user id (not the user object): Supabase hands out a new user
+  // object on every token refresh / tab focus, which used to re-run all of
+  // these queries for nothing.
+  const userId = user?.id ?? null
+
   useEffect(() => {
+    let cancelled = false
+
     const fetchMembership = async () => {
       if (!user) {
         setRole(null); setOrgId(null); setOrgName(null); setTechnicianId(null); setSubscriptionAccess('active')
         return
       }
-      const { data, error } = await supabase
-        .from('memberships')
-        .select('role, org_id')
-        .eq('user_id', user.id)
-        .maybeSingle()
+
+      // A failed request (busy database) must not be read as "no membership":
+      // that used to lock the user out. Retry a few times instead.
+      let data: { role: string; org_id: string } | null = null
+      let error: unknown = null
+      for (let attempt = 0; attempt < 3; attempt++) {
+        const result = await supabase
+          .from('memberships')
+          .select('role, org_id')
+          .eq('user_id', user.id)
+          .maybeSingle()
+        if (cancelled) return
+        data = result.data
+        error = result.error
+        if (!error) break
+        await new Promise((r) => setTimeout(r, 1000 * (attempt + 1)))
+        if (cancelled) return
+      }
+      if (error) {
+        console.error('[auth] Could not load membership:', error)
+        return
+      }
+
       if (data) {
         setRole(data.role)
         setOrgId(data.org_id)
@@ -120,7 +145,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
     }
     fetchMembership()
-  }, [user])
+    return () => { cancelled = true }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [userId])
 
   return (
     <AuthContext.Provider value={{ user, session, loading, error, role, orgId, orgName, recovery, technicianId, subscriptionAccess }}>

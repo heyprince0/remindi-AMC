@@ -402,43 +402,10 @@ export default function DashboardPage() {
     checkAndShowLimitModal(true)
   }, [dataReady, autoShown, subscription, plan, contractCount])
 
-  // ── Realtime subscriptions ───────────────────────────────────────
-  useEffect(() => {
-    if (!user?.id || !currentOrgId) return
-
-    const contractsSubscription = supabase
-      .channel("contracts_changes")
-      .on(
-        "postgres_changes",
-        { event: "*", schema: "public", table: "contracts", filter: `org_id=eq.${currentOrgId}` },
-        () => loadData()
-      )
-      .subscribe()
-
-    const customersSubscription = supabase
-      .channel("customers_changes")
-      .on(
-        "postgres_changes",
-        { event: "*", schema: "public", table: "customers", filter: `org_id=eq.${currentOrgId}` },
-        () => loadData()
-      )
-      .subscribe()
-
-    const techniciansSubscription = supabase
-      .channel("technicians_changes")
-      .on(
-        "postgres_changes",
-        { event: "*", schema: "public", table: "technicians", filter: `org_id=eq.${currentOrgId}` },
-        () => loadData()
-      )
-      .subscribe()
-
-    return () => {
-      contractsSubscription.unsubscribe()
-      customersSubscription.unsubscribe()
-      techniciansSubscription.unsubscribe()
-    }
-  }, [user?.id, currentOrgId])
+  // Realtime listeners for contracts/customers/technicians were removed:
+  // those tables are not in the supabase_realtime publication, so the
+  // listeners never received any event, but each one still held a
+  // database-backed Realtime subscription.
 
   const handleEnableNotifications = async () => {
     if (!user?.id) {

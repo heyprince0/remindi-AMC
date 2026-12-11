@@ -212,17 +212,8 @@ export function AppHeader() {
     }
   }, [orgId])
 
-  useEffect(() => {
-    if (!orgId) return
-    const subscription = supabase
-      .channel("header_contracts")
-      .on("postgres_changes", { event: "*", schema: "public", table: "contracts", filter: `org_id=eq.${orgId}` }, () => {
-        loadAlerts()
-      })
-      .subscribe()
-
-    return () => subscription.unsubscribe()
-  }, [orgId])
+  // (Realtime listener on "contracts" removed: the table is not in the
+  // supabase_realtime publication, so it never fired.)
 
   const totalCount = expiredCount + todayServicingCount + expiringSoonCount
 
