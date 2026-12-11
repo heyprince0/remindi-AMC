@@ -25,6 +25,7 @@ import { supabase, type ServiceHistory, type Contract, type Technician, type Cus
 import { useAuth } from "@/lib/auth-context"
 import { Search, Download, Calendar, CheckCircle2, XCircle, Clock, FileText, X } from "lucide-react"
 import { ExportModal } from "@/components/export-modal"
+import { COMPLAINT_STATUS_CLASSES, COMPLAINT_STATUS_LABELS, complaintDisplayStatus, complaintHistoryDate, complaintHistoryNotes, complaintHistoryTitle, type Complaint, type ComplaintStatus } from "@/lib/complaints"
 import { toast } from "sonner"
 
 const MONTHS = [
@@ -48,7 +49,7 @@ interface ServiceRecord extends ServiceHistory {
   contractName: string
   technicianName: string
   contractPrice: number | null
-  source: 'service_history' | 'technician_job'
+  source: 'service_history' | 'technician_job' | 'complaint'
 }
 
 function getStatusBadge(status: string) {
@@ -72,6 +73,16 @@ function getStatusBadge(status: string) {
         <Badge className="bg-alert-overdue/10 text-alert-overdue border-alert-overdue/20">
           <XCircle className="mr-1 size-3" />
           Cancelled
+        </Badge>
+      )
+    case "not_assigned":
+    case "assigned":
+    case "in_progress":
+    case "resolved":
+      // Complaint statuses
+      return (
+        <Badge variant="outline" className={COMPLAINT_STATUS_CLASSES[status as ComplaintStatus]}>
+          {COMPLAINT_STATUS_LABELS[status as ComplaintStatus]}
         </Badge>
       )
     default:
@@ -252,7 +263,37 @@ export default function ServiceHistoryPage() {
         representedKeys.add(dedupeKey)
       }
 
-      const records: ServiceRecord[] = [...baseRecords, ...jobDerived].sort((a, b) =>
+      // ── Customer complaints ────────────────────────────────────────────
+      const { data: complaintsData, error: complaintsError } = await supabase
+        .from('complaints')
+        .select('*')
+        .eq('org_id', currentOrgId)
+
+      if (complaintsError) console.error('Error loading complaints:', complaintsError)
+
+      const complaintRecords: ServiceRecord[] = ((complaintsData as Complaint[]) || []).map((c) => {
+        const technician = c.technician_id ? technicianById.get(c.technician_id) : undefined
+        const customer = c.customer_id ? customerById.get(c.customer_id) : undefined
+        return {
+          id: `cmp-${c.id}`,
+          org_id: c.org_id,
+          contract_id: null,
+          technician_id: c.technician_id,
+          customer_id: c.customer_id,
+          service_date: complaintHistoryDate(c),
+          status: complaintDisplayStatus(c),
+          notes: complaintHistoryNotes(c),
+          photo_url: null,
+          created_at: c.created_at,
+          customerName: customer?.name || c.customer_name,
+          contractName: complaintHistoryTitle(c),
+          technicianName: technician?.name || 'Not assigned',
+          contractPrice: null,
+          source: 'complaint',
+        } as unknown as ServiceRecord
+      })
+
+      const records: ServiceRecord[] = [...baseRecords, ...jobDerived, ...complaintRecords].sort((a, b) =>
         (b.service_date || '').localeCompare(a.service_date || '')
       )
 
