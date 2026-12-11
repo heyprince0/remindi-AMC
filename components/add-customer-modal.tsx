@@ -15,10 +15,13 @@ import { Loader2 } from 'lucide-react'
 interface AddCustomerModalProps {
   open: boolean
   onOpenChange: (open: boolean) => void
-  onSuccess: () => void
+  /** Receives the saved customer (new or edited). */
+  onSuccess: (customer?: Customer) => void
   editingCustomer?: Customer | null
   userId: string
   orgId: string
+  /** Prefills the name when adding a new customer (e.g. from the customer lookup). */
+  initialName?: string
 }
 
 export function AddCustomerModal({
@@ -28,6 +31,7 @@ export function AddCustomerModal({
   editingCustomer,
   userId,
   orgId,
+  initialName,
 }: AddCustomerModalProps) {
   const [loading, setLoading] = useState(false)
   const [errors, setErrors] = useState<Record<string, string>>({})
@@ -63,7 +67,7 @@ export function AddCustomerModal({
       })
     } else {
       setFormData({
-        name: '',
+        name: initialName ?? '',
         phone: '',
         alternate_phone: '',
         address: '',
@@ -73,7 +77,7 @@ export function AddCustomerModal({
       })
     }
     setErrors({})
-  }, [editingCustomer, open, showBrand, showMachineName])
+  }, [editingCustomer, open, showBrand, showMachineName, initialName])
 
   const validateForm = () => {
     const newErrors: Record<string, string> = {}
@@ -101,6 +105,7 @@ export function AddCustomerModal({
         org_id: orgId,
       }
 
+      let saved: Customer | undefined
       if (editingCustomer) {
         const { error } = await supabase
           .from('customers')
@@ -108,17 +113,21 @@ export function AddCustomerModal({
           .eq('id', editingCustomer.id)
           .eq('org_id', orgId)
         if (error) throw error
+        saved = { ...editingCustomer, ...customerData }
         toast.success('Customer updated successfully')
       } else {
-        const { error } = await supabase
+        const { data, error } = await supabase
           .from('customers')
           .insert({ user_id: userId, ...customerData })
+          .select()
+          .single()
         if (error) throw error
+        saved = data as Customer
         toast.success('Customer added!')
       }
 
       onOpenChange(false)
-      onSuccess()
+      onSuccess(saved)
     } catch (error) {
       console.error('Error saving customer:', error)
       toast.error('Failed to save customer')

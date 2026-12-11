@@ -36,6 +36,7 @@ import {
 } from '@/components/ui/alert-dialog'
 import { calculateNextServiceDate, supabase, type Technician, type TechnicianJob, type Customer, type Contract, type ServiceHistory } from '@/lib/supabase'
 import { useAuth } from '@/lib/auth-context'
+import { COMPLAINT_STATUS_LABELS, complaintDisplayStatus, complaintHistoryDate, complaintHistoryNotes, complaintHistoryTitle, type Complaint } from '@/lib/complaints'
 import {
   ArrowLeft, Phone, Wrench, Plus, CheckCircle2, Trash2, Pen,
   CalendarIcon, X, ScanBarcode, Camera, Loader2,
@@ -93,7 +94,7 @@ interface HistoryDisplayItem {
   completedDate: string | null
   title: string
   customerName: string | null
-  source: 'manual' | 'service_alert' | 'service_history'
+  source: 'manual' | 'service_alert' | 'service_history' | 'complaint'
   notes: string | null
   photoUrl: string | null
   contractId: string | null
@@ -545,7 +546,32 @@ export default function TechnicianDetailPage() {
         return !jobCompletionKeys.has(`${item.contractId}|${item.completedDate}`)
       })
 
-      const combinedHistory = [...historyFromJobs, ...dedupedHistoryFromServiceHistory].sort((a, b) => {
+      // Complaints this technician raised or was assigned
+      const { data: complaintsData, error: complaintsError } = await supabase
+        .from('complaints')
+        .select('*')
+        .eq('org_id', currentOrgId)
+        .or(`technician_id.eq.${technicianId},raised_by_technician_id.eq.${technicianId}`)
+
+      if (complaintsError) throw complaintsError
+
+      const historyFromComplaints: HistoryDisplayItem[] = ((complaintsData as Complaint[]) || []).map((c) => {
+        const customer = c.customer_id ? (customersData as Customer[])?.find((cu) => cu.id === c.customer_id) : undefined
+        return {
+          id: `cmp-${c.id}`,
+          completedDate: complaintHistoryDate(c),
+          title: `${complaintHistoryTitle(c)} (${COMPLAINT_STATUS_LABELS[complaintDisplayStatus(c)]})`,
+          customerName: customer?.name || c.customer_name,
+          source: 'complaint',
+          notes: complaintHistoryNotes(c),
+          photoUrl: null,
+          contractId: null,
+          items: [],
+          customerSignatureUrl: null,
+        }
+      })
+
+      const combinedHistory = [...historyFromJobs, ...dedupedHistoryFromServiceHistory, ...historyFromComplaints].sort((a, b) => {
         if (!a.completedDate) return 1
         if (!b.completedDate) return -1
         return b.completedDate.localeCompare(a.completedDate)
@@ -1183,6 +1209,15 @@ export default function TechnicianDetailPage() {
           .eq('id', recordId)
           .eq('org_id', currentOrgId)
         if (error) throw error
+      } else if (historyToDelete.source === 'complaint') {
+        // Entry comes from the complaints table
+        const complaintId = historyToDelete.id.replace(/^cmp-/, '')
+        const { error } = await supabase
+          .from('complaints')
+          .delete()
+          .eq('id', complaintId)
+          .eq('org_id', currentOrgId)
+        if (error) throw error
       } else {
         // Entry comes from technician_jobs
         const jobId = historyToDelete.id.replace(/^job-/, '')
@@ -1327,6 +1362,7 @@ export default function TechnicianDetailPage() {
     switch (source) {
       case 'service_alert': return 'Service Alert'
       case 'service_history': return 'Service Record'
+      case 'complaint': return 'Complaint'
       default: return 'Manual'
     }
   }

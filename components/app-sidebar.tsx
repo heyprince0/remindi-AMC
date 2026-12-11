@@ -187,7 +187,7 @@ export function AppSidebar() {
                 <SidebarMenuItem key={item.title}>
                   <SidebarMenuButton
                     asChild
-                    isActive={pathname === item.href || (item.href === "/my-tasks" && pathname.startsWith("/my-tasks/"))}
+                    isActive={pathname === item.href}
                     tooltip={item.title}
                   >
                     <Link href={item.href}>

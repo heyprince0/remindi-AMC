@@ -3,7 +3,7 @@
 import {
   LayoutDashboard, Users, FileText, Wrench, Bell, History, BarChart3,
   Settings, FileCheck, Receipt, UsersRound, CreditCard, Package,
-  ClipboardList, Wallet, ListTodo,
+  ClipboardList, Wallet, MessageSquareWarning,
   type LucideIcon,
 } from "lucide-react"
 
@@ -19,12 +19,12 @@ export const LOCKED_HREFS = new Set<string>(["/", "/settings", "/billing"])
 export const MEMBER_NAV_ITEMS: NavItem[] = [
   { title: "Dashboard", icon: LayoutDashboard, href: "/" },
   { title: "Customers", icon: Users, href: "/customers" },
+  { title: "Complaints", icon: MessageSquareWarning, href: "/complaints" },
   { title: "Contracts", icon: FileText, href: "/contracts" },
   { title: "Quotations", icon: FileCheck, href: "/quotations" },
   { title: "Invoices", icon: Receipt, href: "/invoices" },
   { title: "Delivery Challans", icon: FileText, href: "/delivery-challans" },
   { title: "Work Reports", icon: ClipboardList, href: "/daily-work-reports" },
-  { title: "My Tasks", icon: ListTodo, href: "/my-tasks" },
   { title: "Technicians", icon: Wrench, href: "/technicians" },
   { title: "Inventory", icon: Package, href: "/stocks" },
   { title: "Service Alerts", icon: Bell, href: "/alerts" },
@@ -41,6 +41,7 @@ export const ADMIN_ONLY_NAV_ITEMS: NavItem[] = [
 export const TECHNICIAN_NAV_ITEMS: NavItem[] = [
   { title: "Work Reports", icon: ClipboardList, href: "/daily-work-reports" },
   { title: "My Services", icon: Bell, href: "/technician-alerts" },
+  { title: "Complaints", icon: MessageSquareWarning, href: "/complaints" },
   { title: "My Expenses", icon: Wallet, href: "/technician-expenses" },
 ]
 

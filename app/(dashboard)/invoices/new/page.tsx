@@ -18,18 +18,14 @@ import {
 } from "@/components/ui/select"
 import { supabase, type QuotationItem } from "@/lib/supabase"
 import { useAuth } from "@/lib/auth-context"
-import { Plus, Trash2, Save, ArrowLeft, Loader2, Percent, Search, X, PackageOpen } from "lucide-react"
+import { CustomerLookup, type CustomerLookupRecord } from "@/components/customer-lookup"
+import { Plus, Trash2, Save, ArrowLeft, Loader2, Percent, PackageOpen } from "lucide-react"
 import { toast } from "sonner"
 import Link from "next/link"
 
 // ─── types ───────────────────────────────────────────────────────────────────
 
-interface CustomerRecord {
-  id: string
-  name: string
-  phone: string | null
-  address: string | null
-}
+type CustomerRecord = CustomerLookupRecord
 
 // ─── constants ───────────────────────────────────────────────────────────────
 
@@ -135,138 +131,6 @@ function ItemDescriptionInput({
               {name}
             </button>
           ))}
-        </div>
-      )}
-    </div>
-  )
-}
-
-// ─── CustomerAutocomplete (quotations-style: live debounced search) ──────────
-// Matches the quotations page behaviour exactly:
-//   - Live ilike query against `customers` on every keystroke (220 ms debounce)
-//   - Selects only id, name, phone, address (same columns as quotations page)
-//   - Dropdown opens only when there are real results
-//   - No preloaded list, no merge, no empty dropdown on focus
-
-interface CustomerAutocompleteProps {
-  value: string
-  onChange: (name: string) => void
-  onSelect: (customer: CustomerRecord) => void
-  onClear: () => void
-  orgId: string | null
-  selectedId: string | null
-}
-
-function CustomerAutocomplete({
-  value,
-  onChange,
-  onSelect,
-  onClear,
-  orgId,
-  selectedId,
-}: CustomerAutocompleteProps) {
-  const [results, setResults] = useState<CustomerRecord[]>([])
-  const [open, setOpen] = useState(false)
-  const [fetching, setFetching] = useState(false)
-  const containerRef = useRef<HTMLDivElement>(null)
-  const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null)
-
-  // Close dropdown when clicking outside
-  useEffect(() => {
-    const handler = (e: MouseEvent) => {
-      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
-        setOpen(false)
-      }
-    }
-    document.addEventListener("mousedown", handler)
-    return () => document.removeEventListener("mousedown", handler)
-  }, [])
-
-  const search = async (query: string) => {
-    if (!orgId || query.trim().length < 1) {
-      setResults([])
-      setOpen(false)
-      return
-    }
-    setFetching(true)
-    try {
-      const { data, error } = await supabase
-        .from("customers")
-        .select("id, name, phone, address")
-        .eq("org_id", orgId)
-        .ilike("name", `%${query.trim()}%`)
-        .order("name", { ascending: true })
-        .limit(8)
-
-      if (error) throw error
-      setResults((data as CustomerRecord[]) ?? [])
-      setOpen(true)
-    } catch {
-      // silent — user can still type manually
-    } finally {
-      setFetching(false)
-    }
-  }
-
-  const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const val = e.target.value
-    onChange(val)
-    if (debounceRef.current) clearTimeout(debounceRef.current)
-    debounceRef.current = setTimeout(() => search(val), 220)
-  }
-
-  const handleSelect = (customer: CustomerRecord) => {
-    onSelect(customer)
-    setOpen(false)
-    setResults([])
-  }
-
-  return (
-    <div ref={containerRef} className="relative">
-      <div className="relative">
-        <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 size-4 text-muted-foreground" />
-        <Input
-          id="customer-name"
-          value={value}
-          onChange={handleChange}
-          onFocus={() => value.trim().length >= 1 && results.length > 0 && setOpen(true)}
-          placeholder="Type customer name to search…"
-          className="pl-9 pr-9"
-          autoComplete="off"
-        />
-        {(value || selectedId) && (
-          <button
-            type="button"
-            onClick={onClear}
-            className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
-            tabIndex={-1}
-          >
-            <X className="size-4" />
-          </button>
-        )}
-      </div>
-
-      {open && results.length > 0 && (
-        <div className="absolute z-50 mt-1 w-full rounded-md border bg-popover shadow-md overflow-hidden">
-          {results.map((c) => (
-            <button
-              key={c.id}
-              type="button"
-              onMouseDown={(e) => { e.preventDefault(); handleSelect(c) }}
-              className="flex flex-col w-full text-left px-3 py-2.5 text-sm hover:bg-accent transition-colors border-b border-border last:border-0"
-            >
-              <span className="font-medium text-foreground">{c.name}</span>
-              <span className="text-xs text-muted-foreground mt-0.5 truncate">
-                {c.address || c.phone || "—"}
-              </span>
-            </button>
-          ))}
-        </div>
-      )}
-
-      {open && !fetching && results.length === 0 && value.trim().length >= 1 && (
-        <div className="absolute z-50 mt-1 w-full rounded-md border bg-popover shadow-md px-3 py-2.5 text-sm text-muted-foreground">
-          No customers found — you can still type the name manually.
         </div>
       )}
     </div>
@@ -682,7 +546,7 @@ export default function NewInvoicePage() {
               <Label htmlFor="customer-name">
                 Customer Name <span className="text-red-500">*</span>
               </Label>
-              <CustomerAutocomplete
+              <CustomerLookup
                 value={customerName}
                 onChange={setCustomerName}
                 onSelect={handleCustomerSelect}

@@ -24,6 +24,7 @@ import autoTable from "jspdf-autotable"
 import { renderSingleLogoHeader } from "@/lib/pdf-header-utils"
 import { AddCustomerModal } from "@/components/add-customer-modal"
 import { AddTechnicianJobModal } from "@/components/add-technician-job-modal"
+import { COMPLAINT_STATUS_CLASSES, COMPLAINT_STATUS_LABELS, complaintDisplayStatus, complaintHistoryDate, complaintHistoryNotes, complaintHistoryTitle, type Complaint, type ComplaintStatus } from "@/lib/complaints"
 
 // ── Types ──────────────────────────────────────────────────────────────────────
 
@@ -59,7 +60,7 @@ interface HistoryDisplayItem {
   completedDate: string | null
   title: string
   technicianName: string | null
-  source: 'manual' | 'service_alert' | 'service_history'
+  source: 'manual' | 'service_alert' | 'service_history' | 'complaint'
   status?: string
   notes: string | null
   photoUrl: string | null
@@ -107,11 +108,18 @@ function getServiceStatusBadge(status: string) {
     case "completed": return <Badge className="bg-alert-success/10 text-alert-success border-alert-success/20 text-[11px] px-1.5 py-0">Completed</Badge>
     case "partial": return <Badge className="bg-alert-due-today/10 text-alert-due-today border-alert-due-today/20 text-[11px] px-1.5 py-0">Partial</Badge>
     case "cancelled": return <Badge className="bg-alert-overdue/10 text-alert-overdue border-alert-overdue/20 text-[11px] px-1.5 py-0">Cancelled</Badge>
+    case "not_assigned":
+    case "assigned":
+    case "in_progress":
+    case "resolved":
+      // Complaint statuses
+      return <Badge variant="outline" className={`text-[11px] px-1.5 py-0 ${COMPLAINT_STATUS_CLASSES[status as ComplaintStatus]}`}>{COMPLAINT_STATUS_LABELS[status as ComplaintStatus]}</Badge>
     default: return <Badge variant="outline" className="text-[11px] px-1.5 py-0">{status}</Badge>
   }
 }
 
-function getSourceBadgeLabel(source: 'manual' | 'service_alert' | 'service_history'): string {
+function getSourceBadgeLabel(source: HistoryDisplayItem['source']): string {
+  if (source === 'complaint') return 'Complaint'
   if (source === 'service_alert') return 'Service Alert'
   if (source === 'service_history') return 'Service Record'
   return 'Manual Job'
@@ -364,7 +372,30 @@ export default function CustomerDetailPage() {
         return !jobCompletionKeys.has(`${item.contractId}|${item.completedDate}`)
       })
 
-      const combined = [...historyFromTechJobs, ...dedupedServiceHistory].sort((a, b) => {
+      // ── Complaints for this customer (any status, incl. raised by technicians) ─
+      const { data: complaintsData, error: complaintsError } = await supabase
+        .from('complaints')
+        .select('*')
+        .eq('customer_id', customerId)
+        .eq('org_id', currentOrgId)
+
+      if (complaintsError) throw complaintsError
+
+      const historyFromComplaints: HistoryDisplayItem[] = ((complaintsData as Complaint[]) || []).map(c => ({
+        id: `cmp-${c.id}`,
+        completedDate: complaintHistoryDate(c),
+        title: complaintHistoryTitle(c),
+        technicianName: c.technician_id ? (techNameMap[c.technician_id] || 'Unknown') : null,
+        source: 'complaint' as const,
+        status: complaintDisplayStatus(c),
+        notes: complaintHistoryNotes(c),
+        photoUrl: null,
+        contractId: null,
+        items: [],
+        customerSignatureUrl: null,
+      }))
+
+      const combined = [...historyFromTechJobs, ...dedupedServiceHistory, ...historyFromComplaints].sort((a, b) => {
         if (!a.completedDate) return 1
         if (!b.completedDate) return -1
         return b.completedDate.localeCompare(a.completedDate)
@@ -401,6 +432,15 @@ export default function CustomerDetailPage() {
           .from('technician_jobs')
           .delete()
           .eq('id', jobId)
+          .eq('org_id', currentOrgId)
+        if (error) throw error
+      } else if (item.id.startsWith('cmp-')) {
+        // Came from complaints table
+        const complaintId = item.id.replace('cmp-', '')
+        const { error } = await supabase
+          .from('complaints')
+          .delete()
+          .eq('id', complaintId)
           .eq('org_id', currentOrgId)
         if (error) throw error
       }
@@ -1488,7 +1528,8 @@ export default function CustomerDetailPage() {
                 const dotColor =
                   item.status === 'completed' ? 'bg-alert-success' :
                   item.status === 'partial' ? 'bg-alert-due-today' :
-                  item.status === 'cancelled' ? 'bg-alert-overdue' : 'bg-green-500'
+                  item.status === 'cancelled' ? 'bg-alert-overdue' :
+                  item.source === 'complaint' && item.status !== 'resolved' ? 'bg-amber-500' : 'bg-green-500'
                 return (
                   <div
                     key={item.id}
