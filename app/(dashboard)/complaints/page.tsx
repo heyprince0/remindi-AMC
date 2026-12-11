@@ -64,6 +64,8 @@ export default function ComplaintsPage() {
   const [loadError, setLoadError] = useState(false)
 
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all")
+  /** "mine": only the complaints the signed-in person added. */
+  const [addedByFilter, setAddedByFilter] = useState<"anyone" | "mine">("anyone")
   const [searchTerm, setSearchTerm] = useState("")
 
   // Add complaint
@@ -180,20 +182,35 @@ export default function ComplaintsPage() {
     return state === "late" || state === "today"
   }, [todayKey])
 
+  // Added by me: saved under this login (imports included), or raised by my technician profile
+  const isAddedByMe = useCallback(
+    (c: Complaint) =>
+      (!!user?.id && c.created_by === user.id) ||
+      (!!me?.technicianId && c.raised_by_technician_id === me.technicianId),
+    [user?.id, me?.technicianId]
+  )
+  const myCount = useMemo(() => complaints.filter(isAddedByMe).length, [complaints, isAddedByMe])
+
+  // The status counts follow the "Added by" choice, so they match the list
+  const baseComplaints = useMemo(
+    () => (addedByFilter === "mine" ? complaints.filter(isAddedByMe) : complaints),
+    [complaints, addedByFilter, isAddedByMe]
+  )
+
   const counts = useMemo(() => {
     const c: Record<StatusFilter, number> = {
-      all: complaints.length, not_assigned: 0, assigned: 0, in_progress: 0, resolved: 0, followup_due: 0,
+      all: baseComplaints.length, not_assigned: 0, assigned: 0, in_progress: 0, resolved: 0, followup_due: 0,
     }
-    for (const complaint of complaints) {
+    for (const complaint of baseComplaints) {
       c[complaintDisplayStatus(complaint)]++
       if (isFollowupDue(complaint)) c.followup_due++
     }
     return c
-  }, [complaints, isFollowupDue])
+  }, [baseComplaints, isFollowupDue])
 
   const visibleComplaints = useMemo(() => {
     const term = searchTerm.trim().toLowerCase()
-    const list = complaints.filter((c) => {
+    const list = baseComplaints.filter((c) => {
       if (statusFilter === "followup_due") {
         if (!isFollowupDue(c)) return false
       } else if (statusFilter !== "all" && complaintDisplayStatus(c) !== statusFilter) return false
@@ -206,7 +223,7 @@ export default function ComplaintsPage() {
       list.sort((a, b) => (a.next_followup_date ?? "").localeCompare(b.next_followup_date ?? ""))
     }
     return list
-  }, [complaints, statusFilter, searchTerm, technicianName, isFollowupDue])
+  }, [baseComplaints, statusFilter, searchTerm, technicianName, isFollowupDue])
 
   const detailsComplaint = useMemo(
     () => (detailsId ? complaints.find((c) => c.id === detailsId) ?? null : null),
@@ -527,7 +544,7 @@ export default function ComplaintsPage() {
           <ComplaintsOverview complaints={complaints} technicians={technicians} loading={pageLoading} />
         )}
 
-        {/* Search + status filter */}
+        {/* Search + added-by + status filter */}
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
           <div className="relative flex-1">
             <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
@@ -539,6 +556,15 @@ export default function ComplaintsPage() {
               onChange={(e) => setSearchTerm(e.target.value)}
             />
           </div>
+          <Select value={addedByFilter} onValueChange={(v) => setAddedByFilter(v as "anyone" | "mine")}>
+            <SelectTrigger className="w-full sm:w-48" aria-label="Filter by who added the complaint">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="anyone">Added by anyone ({complaints.length})</SelectItem>
+              <SelectItem value="mine">Added by me ({myCount})</SelectItem>
+            </SelectContent>
+          </Select>
           <Select value={statusFilter} onValueChange={(v) => setStatusFilter(v as StatusFilter)}>
             <SelectTrigger className="w-full sm:w-56" aria-label="Filter by status">
               <SelectValue />
@@ -590,6 +616,8 @@ export default function ComplaintsPage() {
               <p className="font-medium">
                 {complaints.length === 0
                   ? "No complaints yet"
+                  : addedByFilter === "mine" && myCount === 0
+                    ? "You haven't added any complaints yet"
                   : statusFilter === "followup_due" && !searchTerm.trim()
                     ? "No follow-ups due today"
                     : "No complaints match your filters"}
