@@ -33,6 +33,79 @@ export type Complaint = {
   created_by_role: ComplaintRaisedByRole
   raised_by_technician_id: string | null
   created_at: string
+  /** Next planned follow-up (YYYY-MM-DD); cleared when resolved. */
+  next_followup_date: string | null
+}
+
+/** Entries staff add by hand. */
+export type FollowupManualKind = 'call' | 'whatsapp' | 'visit' | 'note'
+/** Steps the app records by itself. */
+export type FollowupAutoKind = 'created' | 'assigned' | 'started' | 'resolved' | 'reopened'
+export type FollowupKind = FollowupManualKind | FollowupAutoKind
+
+/** One line of a complaint's history (table `complaint_followups`). Never edited. */
+export type ComplaintFollowup = {
+  id: string
+  org_id: string
+  complaint_id: string
+  kind: FollowupKind
+  note: string | null
+  next_followup_date: string | null
+  created_by: string | null
+  created_by_name: string
+  created_at: string
+}
+
+export const FOLLOWUP_MANUAL_KINDS: FollowupManualKind[] = ['call', 'whatsapp', 'visit', 'note']
+
+export const FOLLOWUP_KIND_LABELS: Record<FollowupKind, string> = {
+  call: 'Called',
+  whatsapp: 'WhatsApp',
+  visit: 'Site visit',
+  note: 'Note',
+  created: 'Complaint added',
+  assigned: 'Assigned',
+  started: 'Work started',
+  resolved: 'Resolved',
+  reopened: 'Reopened',
+}
+
+export type FollowupDueState = 'late' | 'today' | 'upcoming'
+
+/** Where an open complaint's next follow-up stands; null when resolved or none planned. */
+export function followupDueState(
+  c: Pick<Complaint, 'status' | 'next_followup_date'>,
+  todayKey: string = toLocalDateKey(new Date())
+): FollowupDueState | null {
+  if (c.status === 'resolved' || !c.next_followup_date) return null
+  if (c.next_followup_date < todayKey) return 'late'
+  if (c.next_followup_date === todayKey) return 'today'
+  return 'upcoming'
+}
+
+/** Whole days from one YYYY-MM-DD key to another (negative when `to` is earlier). */
+export function daysBetweenKeys(fromKey: string, toKey: string): number {
+  const [y1, m1, d1] = fromKey.split('-').map(Number)
+  const [y2, m2, d2] = toKey.split('-').map(Number)
+  return Math.round((Date.UTC(y2, m2 - 1, d2) - Date.UTC(y1, m1 - 1, d1)) / 86400000)
+}
+
+/** "Follow-up due today", "Follow-up late by 3 days", "Next follow-up 14 Dec 2026". */
+export function followupDueLabel(c: Pick<Complaint, 'status' | 'next_followup_date'>, todayKey = toLocalDateKey(new Date())): string | null {
+  const state = followupDueState(c, todayKey)
+  if (!state) return null
+  if (state === 'today') return 'Follow-up due today'
+  if (state === 'late') {
+    const days = daysBetweenKeys(c.next_followup_date!, todayKey)
+    return `Follow-up late by ${days} day${days === 1 ? '' : 's'}`
+  }
+  return `Next follow-up ${formatComplaintDate(c.next_followup_date)}`
+}
+
+export const FOLLOWUP_DUE_CLASSES: Record<FollowupDueState, string> = {
+  late: 'text-red-600 dark:text-red-400',
+  today: 'text-amber-600 dark:text-amber-400',
+  upcoming: 'text-muted-foreground',
 }
 
 export const COMPLAINT_STATUS_LABELS: Record<ComplaintStatus, string> = {

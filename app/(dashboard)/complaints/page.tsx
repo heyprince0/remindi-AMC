@@ -25,20 +25,23 @@ import { supabase } from "@/lib/supabase"
 import { useAuth } from "@/lib/auth-context"
 import {
   COMPLAINT_CHANNEL_LABELS, COMPLAINT_ROLE_LABELS, COMPLAINT_STATUS_CLASSES, COMPLAINT_STATUS_LABELS,
-  complaintDisplayStatus, formatComplaintDate, toLocalDateKey,
-  type Complaint, type ComplaintChannel, type ComplaintRaisedByRole, type ComplaintStatus,
+  FOLLOWUP_DUE_CLASSES,
+  complaintDisplayStatus, followupDueLabel, followupDueState, formatComplaintDate, toLocalDateKey,
+  type Complaint, type ComplaintChannel, type ComplaintRaisedByRole, type ComplaintStatus, type FollowupKind,
 } from "@/lib/complaints"
 import { exportComplaintsXlsx } from "@/lib/complaint-import"
 import { ImportComplaintsDialog } from "@/components/complaints/import-complaints-dialog"
 import { ComplaintsOverview } from "@/components/complaints/complaints-overview"
+import { ComplaintDetailsDialog, type NewFollowup } from "@/components/complaints/complaint-details-dialog"
 import {
-  CheckCircle2, Download, Loader2, MessageSquareWarning, Phone, Play, Plus, RotateCcw,
-  Search, StickyNote, Trash2, Upload, UserCheck, Wrench,
+  CalendarClock, CheckCircle2, Download, Eye, Loader2, MessageSquareWarning, Phone, Play, Plus, RotateCcw,
+  Search, Trash2, Upload, UserCheck, Wrench,
 } from "lucide-react"
 import { toast } from "sonner"
 
 type TechnicianOption = { id: string; name: string }
-type StatusFilter = "all" | ComplaintStatus
+/** "followup_due": open complaints whose next follow-up is today or late. */
+type StatusFilter = "all" | ComplaintStatus | "followup_due"
 
 const UNASSIGNED = "__none__"
 const NO_CHANNEL = "__none__"
@@ -75,10 +78,10 @@ export default function ComplaintsPage() {
   const [newTechnicianId, setNewTechnicianId] = useState<string>(UNASSIGNED)
   const [saving, setSaving] = useState(false)
 
-  // Import / follow-up note
+  // Import / details popup
   const [importOpen, setImportOpen] = useState(false)
-  const [noteTarget, setNoteTarget] = useState<Complaint | null>(null)
-  const [noteText, setNoteText] = useState("")
+  const [detailsId, setDetailsId] = useState<string | null>(null)
+  const [historyVersion, setHistoryVersion] = useState(0)
 
   // Assign / resolve / delete
   const [assignTarget, setAssignTarget] = useState<Complaint | null>(null)
@@ -171,21 +174,70 @@ export default function ComplaintsPage() {
   )
 
   // ── Derived list ──────────────────────────────────────────────────────────
+  const todayKey = toLocalDateKey(new Date())
+  const isFollowupDue = useCallback((c: Complaint) => {
+    const state = followupDueState(c, todayKey)
+    return state === "late" || state === "today"
+  }, [todayKey])
+
   const counts = useMemo(() => {
-    const c: Record<StatusFilter, number> = { all: complaints.length, not_assigned: 0, assigned: 0, in_progress: 0, resolved: 0 }
-    for (const complaint of complaints) c[complaintDisplayStatus(complaint)]++
+    const c: Record<StatusFilter, number> = {
+      all: complaints.length, not_assigned: 0, assigned: 0, in_progress: 0, resolved: 0, followup_due: 0,
+    }
+    for (const complaint of complaints) {
+      c[complaintDisplayStatus(complaint)]++
+      if (isFollowupDue(complaint)) c.followup_due++
+    }
     return c
-  }, [complaints])
+  }, [complaints, isFollowupDue])
 
   const visibleComplaints = useMemo(() => {
     const term = searchTerm.trim().toLowerCase()
-    return complaints.filter((c) => {
-      if (statusFilter !== "all" && complaintDisplayStatus(c) !== statusFilter) return false
+    const list = complaints.filter((c) => {
+      if (statusFilter === "followup_due") {
+        if (!isFollowupDue(c)) return false
+      } else if (statusFilter !== "all" && complaintDisplayStatus(c) !== statusFilter) return false
       if (!term) return true
       return [c.customer_name, c.customer_phone, c.contact_name, c.problem_note, c.remarks, c.created_by_name, technicianName(c.technician_id)]
         .some((v) => v?.toLowerCase().includes(term))
     })
-  }, [complaints, statusFilter, searchTerm, technicianName])
+    // The call list: most overdue first
+    if (statusFilter === "followup_due") {
+      list.sort((a, b) => (a.next_followup_date ?? "").localeCompare(b.next_followup_date ?? ""))
+    }
+    return list
+  }, [complaints, statusFilter, searchTerm, technicianName, isFollowupDue])
+
+  const detailsComplaint = useMemo(
+    () => (detailsId ? complaints.find((c) => c.id === detailsId) ?? null : null),
+    [complaints, detailsId]
+  )
+
+  // ── History ───────────────────────────────────────────────────────────────
+  // Every step lands in complaint_followups. A failed log does not undo the
+  // change itself; it is only reported in the console.
+  const logSteps = useCallback(
+    async (complaintId: string, steps: { kind: FollowupKind; note?: string | null; nextDate?: string | null }[]) => {
+      if (!orgId || !me || steps.length === 0) return true
+      const base = Date.now()
+      const { error } = await supabase.from("complaint_followups").insert(
+        steps.map((s, i) => ({
+          org_id: orgId,
+          complaint_id: complaintId,
+          kind: s.kind,
+          note: s.note?.trim() || null,
+          next_followup_date: s.nextDate ?? null,
+          created_by_name: me.name,
+          // Keeps steps saved together in order
+          created_at: new Date(base + i).toISOString(),
+        }))
+      )
+      if (error) console.error("Error saving complaint history:", error)
+      setHistoryVersion((v) => v + 1)
+      return !error
+    },
+    [orgId, me]
+  )
 
   // ── Add complaint ─────────────────────────────────────────────────────────
   const resetAddForm = () => {
@@ -231,7 +283,7 @@ export default function ComplaintsPage() {
     const assignNow = isStaff && newTechnicianId !== UNASSIGNED
     setSaving(true)
     try {
-      const { error } = await supabase.from("complaints").insert({
+      const { data: created, error } = await supabase.from("complaints").insert({
         org_id: orgId,
         customer_id: selectedCustomer.id,
         customer_name: selectedCustomer.name,
@@ -246,8 +298,12 @@ export default function ComplaintsPage() {
         created_by_name: me.name,
         created_by_role: me.role,
         raised_by_technician_id: me.role === "technician" ? me.technicianId : null,
-      })
+      }).select("id").single()
       if (error) throw error
+      await logSteps(created.id, [
+        { kind: "created", note: channel !== NO_CHANNEL ? `Received via ${COMPLAINT_CHANNEL_LABELS[channel as ComplaintChannel]}` : null },
+        ...(assignNow ? [{ kind: "assigned" as const, note: `Assigned to ${technicianName(newTechnicianId)}` }] : []),
+      ])
       toast.success("Complaint added")
       setAddOpen(false)
       resetAddForm()
@@ -261,7 +317,12 @@ export default function ComplaintsPage() {
   }
 
   // ── Status changes ────────────────────────────────────────────────────────
-  const updateComplaint = async (complaint: Complaint, changes: Partial<Complaint>, successMessage: string) => {
+  const updateComplaint = async (
+    complaint: Complaint,
+    changes: Partial<Complaint>,
+    successMessage: string,
+    step?: { kind: FollowupKind; note?: string | null; nextDate?: string | null }
+  ) => {
     if (!orgId) return false
     setBusyId(complaint.id)
     try {
@@ -272,6 +333,7 @@ export default function ComplaintsPage() {
         .eq("org_id", orgId)
       if (error) throw error
       setComplaints((prev) => prev.map((c) => (c.id === complaint.id ? { ...c, ...changes } : c)))
+      if (step) await logSteps(complaint.id, [step])
       toast.success(successMessage)
       return true
     } catch (error) {
@@ -290,6 +352,8 @@ export default function ComplaintsPage() {
 
   const handleAssign = async () => {
     if (!assignTarget || !assignTechnicianId) return
+    const newName = technicianName(assignTechnicianId)
+    const oldName = technicianName(assignTarget.technician_id)
     const ok = await updateComplaint(
       assignTarget,
       {
@@ -298,13 +362,14 @@ export default function ComplaintsPage() {
         status: "assigned",
         assigned_at: new Date().toISOString(),
       },
-      `Assigned to ${technicianName(assignTechnicianId)}`
+      `Assigned to ${newName}`,
+      { kind: "assigned", note: oldName ? `Reassigned from ${oldName} to ${newName}` : `Assigned to ${newName}` }
     )
     if (ok) setAssignTarget(null)
   }
 
   const handleStart = (complaint: Complaint) =>
-    updateComplaint(complaint, { status: "in_progress" }, "Marked in progress")
+    updateComplaint(complaint, { status: "in_progress" }, "Marked in progress", { kind: "started" })
 
   const openResolve = (complaint: Complaint) => {
     setResolveTarget(complaint)
@@ -315,8 +380,15 @@ export default function ComplaintsPage() {
     if (!resolveTarget) return
     const ok = await updateComplaint(
       resolveTarget,
-      { status: "resolved", resolved_at: new Date().toISOString(), resolution_note: resolutionNote.trim() || null },
-      "Complaint resolved"
+      {
+        status: "resolved",
+        resolved_at: new Date().toISOString(),
+        resolution_note: resolutionNote.trim() || null,
+        // Nothing left to follow up
+        next_followup_date: null,
+      },
+      "Complaint resolved",
+      { kind: "resolved", note: resolutionNote }
     )
     if (ok) setResolveTarget(null)
   }
@@ -325,7 +397,9 @@ export default function ComplaintsPage() {
     updateComplaint(
       complaint,
       { status: complaint.technician_id ? "assigned" : "not_assigned", resolved_at: null, resolution_note: null },
-      "Complaint reopened"
+      "Complaint reopened",
+      // Keep what was done before in the history
+      { kind: "reopened", note: complaint.resolution_note ? `Earlier resolution: ${complaint.resolution_note}` : null }
     )
 
   const handleDelete = async () => {
@@ -349,22 +423,47 @@ export default function ComplaintsPage() {
     }
   }
 
-  // Follow-up notes are added to the end of the remarks, dated
-  const openNote = (complaint: Complaint) => {
-    setNoteTarget(complaint)
-    setNoteText("")
+  // A follow-up goes into the history; its next date (or none) becomes the
+  // complaint's planned follow-up.
+  const handleAddFollowup = async (complaint: Complaint, entry: NewFollowup) => {
+    if (!orgId || !me) return false
+    setBusyId(complaint.id)
+    try {
+      const nextDate = complaint.status === "resolved" ? null : entry.nextDate
+      const { error } = await supabase.from("complaint_followups").insert({
+        org_id: orgId,
+        complaint_id: complaint.id,
+        kind: entry.kind,
+        note: entry.note,
+        next_followup_date: nextDate,
+        created_by_name: me.name,
+      })
+      if (error) throw error
+      if (complaint.status !== "resolved" && complaint.next_followup_date !== nextDate) {
+        const { error: updateError } = await supabase
+          .from("complaints")
+          .update({ next_followup_date: nextDate })
+          .eq("id", complaint.id)
+          .eq("org_id", orgId)
+        if (updateError) throw updateError
+        setComplaints((prev) => prev.map((c) => (c.id === complaint.id ? { ...c, next_followup_date: nextDate } : c)))
+      }
+      setHistoryVersion((v) => v + 1)
+      toast.success("Follow-up saved")
+      return true
+    } catch (error) {
+      console.error("Error saving follow-up:", error)
+      toast.error("Failed to save follow-up")
+      return false
+    } finally {
+      setBusyId(null)
+    }
   }
 
-  const handleAddNote = async () => {
-    if (!noteTarget || !noteText.trim()) return
-    const today = new Date().toLocaleDateString("en-IN", { day: "2-digit", month: "2-digit", year: "numeric" })
-    const line = `${today} (${me?.name ?? "—"}): ${noteText.trim()}`
-    const ok = await updateComplaint(
-      noteTarget,
-      { remarks: noteTarget.remarks ? `${noteTarget.remarks}\n${line}` : line },
-      "Note added"
-    )
-    if (ok) setNoteTarget(null)
+  // Click anywhere on a card (except its buttons and links) to open it
+  const openDetailsFromCard = (e: React.MouseEvent, id: string) => {
+    if ((e.target as HTMLElement).closest("a, button, [role='menuitem']")) return
+    setDetailsId(id)
   }
 
   const handleExport = () => {
@@ -445,6 +544,7 @@ export default function ComplaintsPage() {
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="all">All statuses ({counts.all})</SelectItem>
+              <SelectItem value="followup_due">Follow-up due ({counts.followup_due})</SelectItem>
               {(Object.keys(COMPLAINT_STATUS_LABELS) as ComplaintStatus[]).map((s) => (
                 <SelectItem key={s} value={s}>
                   {COMPLAINT_STATUS_LABELS[s]} ({counts[s]})
@@ -487,7 +587,11 @@ export default function ComplaintsPage() {
             <CardContent className="flex flex-col items-center gap-3 p-10 text-center">
               <MessageSquareWarning className="size-10 text-muted-foreground" />
               <p className="font-medium">
-                {complaints.length === 0 ? "No complaints yet" : "No complaints match your filters"}
+                {complaints.length === 0
+                  ? "No complaints yet"
+                  : statusFilter === "followup_due" && !searchTerm.trim()
+                    ? "No follow-ups due today"
+                    : "No complaints match your filters"}
               </p>
               {complaints.length === 0 && (
                 <Button onClick={openAdd}>
@@ -502,8 +606,14 @@ export default function ComplaintsPage() {
               const status = complaintDisplayStatus(c)
               const busy = busyId === c.id
               const techName = technicianName(c.technician_id)
+              const dueState = followupDueState(c, todayKey)
+              const dueLabel = followupDueLabel(c, todayKey)
               return (
-                <Card key={c.id}>
+                <Card
+                  key={c.id}
+                  className="cursor-pointer transition-colors hover:border-primary/40"
+                  onClick={(e) => openDetailsFromCard(e, c.id)}
+                >
                   <CardContent className="flex flex-col gap-3 p-4">
                     <div className="flex flex-wrap items-start justify-between gap-2">
                       <div className="min-w-0">
@@ -537,7 +647,14 @@ export default function ComplaintsPage() {
                     )}
 
                     {c.remarks && (
-                      <p className="whitespace-pre-wrap border-l-2 pl-3 text-sm text-muted-foreground">{c.remarks}</p>
+                      <p className="line-clamp-2 whitespace-pre-wrap border-l-2 pl-3 text-sm text-muted-foreground">{c.remarks}</p>
+                    )}
+
+                    {dueState && dueLabel && (
+                      <p className={`flex items-center gap-1.5 text-sm font-medium ${FOLLOWUP_DUE_CLASSES[dueState]}`}>
+                        <CalendarClock className="size-4" />
+                        {dueLabel}
+                      </p>
                     )}
 
                     <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
@@ -573,12 +690,10 @@ export default function ComplaintsPage() {
                           Resolve
                         </Button>
                       )}
-                      {(isStaff || canProgress(c)) && (
-                        <Button size="sm" variant="ghost" disabled={busy} onClick={() => openNote(c)}>
-                          <StickyNote className="mr-1.5 size-4" />
-                          Add note
-                        </Button>
-                      )}
+                      <Button size="sm" variant="ghost" onClick={() => setDetailsId(c.id)}>
+                        <Eye className="mr-1.5 size-4" />
+                        {isStaff || canProgress(c) ? "Details & follow-up" : "Details"}
+                      </Button>
                       {isStaff && c.status === "resolved" && (
                         <Button size="sm" variant="ghost" disabled={busy} onClick={() => handleReopen(c)}>
                           <RotateCcw className="mr-1.5 size-4" />
@@ -789,33 +904,21 @@ export default function ComplaintsPage() {
         </DialogContent>
       </Dialog>
 
-      {/* Follow-up note */}
-      <Dialog open={!!noteTarget} onOpenChange={(open) => { if (!open && !busyId) setNoteTarget(null) }}>
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle>Add follow-up note</DialogTitle>
-            <DialogDescription>{noteTarget?.customer_name}: {noteTarget?.problem_note}</DialogDescription>
-          </DialogHeader>
-          <div className="space-y-2">
-            <Label htmlFor="followup-note">Note</Label>
-            <Textarea
-              id="followup-note"
-              value={noteText}
-              onChange={(e) => setNoteText(e.target.value)}
-              placeholder="e.g. Called customer, visit fixed for tomorrow"
-              rows={3}
-            />
-            <p className="text-xs text-muted-foreground">Saved with today’s date and your name.</p>
-          </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setNoteTarget(null)} disabled={!!busyId}>Cancel</Button>
-            <Button onClick={handleAddNote} disabled={!noteText.trim() || !!busyId}>
-              {busyId && <Loader2 className="mr-2 size-4 animate-spin" />}
-              Save note
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      {/* Complaint details + follow-ups */}
+      <ComplaintDetailsDialog
+        complaint={detailsComplaint}
+        onOpenChange={(open) => { if (!open) setDetailsId(null) }}
+        historyVersion={historyVersion}
+        technicianName={technicianName}
+        isStaff={isStaff}
+        canProgress={detailsComplaint ? canProgress(detailsComplaint) : false}
+        busy={!!detailsComplaint && busyId === detailsComplaint.id}
+        onAssign={openAssign}
+        onStart={handleStart}
+        onResolve={openResolve}
+        onReopen={handleReopen}
+        onAddFollowup={handleAddFollowup}
+      />
 
       {/* Import */}
       {isStaff && orgId && me && (

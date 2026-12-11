@@ -13,11 +13,11 @@ import {
   type OverviewPeriod,
 } from "@/components/technicians-overview"
 import {
-  COMPLAINT_CHANNEL_LABELS, complaintDisplayStatus, toLocalDateKey,
+  COMPLAINT_CHANNEL_LABELS, complaintDisplayStatus, followupDueState, toLocalDateKey,
   type Complaint, type ComplaintChannel,
 } from "@/lib/complaints"
 import { normalizeName } from "@/lib/complaint-import"
-import { AlertTriangle, CheckCircle2, Clock, Inbox, Timer } from "lucide-react"
+import { AlertTriangle, CalendarClock, CheckCircle2, Clock, Inbox, Timer } from "lucide-react"
 
 type TechnicianOption = { id: string; name: string }
 
@@ -41,6 +41,8 @@ export function useComplaintOverview(complaints: Complaint[]) {
     const resolved: Complaint[] = []
     let openNow = 0
     let notAssignedNow = 0
+    let followupsDue = 0
+    const todayKey = toLocalDateKey(new Date())
     const resolveDays: number[] = []
     const byTech = new Map<string, { open: number; resolved: number }>()
     const byChannel = new Map<ComplaintChannel | "none", number>()
@@ -52,6 +54,8 @@ export function useComplaintOverview(complaints: Complaint[]) {
 
       if (status !== "resolved") openNow++
       if (status === "not_assigned") notAssignedNow++
+      const due = followupDueState(c, todayKey)
+      if (due === "late" || due === "today") followupsDue++
       if (c.technician_id && status !== "resolved") {
         const t = byTech.get(c.technician_id) || { open: 0, resolved: 0 }
         t.open++
@@ -83,7 +87,7 @@ export function useComplaintOverview(complaints: Complaint[]) {
       ? Math.round((resolveDays.reduce((a, b) => a + b, 0) / resolveDays.length) * 10) / 10
       : null
     const repeatCustomers = [...byCustomer.values()].filter((c) => c.count >= 2).sort((a, b) => b.count - a.count).slice(0, 5)
-    return { received: received.length, resolved: resolved.length, openNow, notAssignedNow, avgDays, byTech, byChannel, repeatCustomers }
+    return { received: received.length, resolved: resolved.length, openNow, notAssignedNow, followupsDue, avgDays, byTech, byChannel, repeatCustomers }
   }, [complaints, startKey, endKey])
 
   return {
@@ -124,12 +128,13 @@ export function ComplaintsOverview({
     <div className="flex flex-col gap-4">
       <OverviewPeriodBar overview={overview} />
 
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6">
         <StatTile icon={<Inbox className="size-4" />} label="Received" value={stats.received} hint={`New complaints ${periodWord}`} loading={loading} />
         <StatTile icon={<CheckCircle2 className="size-4" />} label="Resolved" value={stats.resolved} hint={`Closed ${periodWord}`} tone="success" loading={loading} />
         <StatTile icon={<Clock className="size-4" />} label="Open now" value={stats.openNow} hint="Not resolved yet, any date" tone="warning" loading={loading} />
         <StatTile icon={<AlertTriangle className="size-4" />} label="Not assigned" value={stats.notAssignedNow} hint="Waiting for a technician" tone="danger" loading={loading} />
-        <Card className="col-span-2 py-0 lg:col-span-1">
+        <StatTile icon={<CalendarClock className="size-4" />} label="Follow-ups due" value={stats.followupsDue} hint="Due today or late" tone="warning" loading={loading} />
+        <Card className="py-0">
           <CardContent className="flex flex-col gap-1 p-4">
             <div className="flex items-center gap-2 text-sm text-muted-foreground">
               <Timer className="size-4" />
