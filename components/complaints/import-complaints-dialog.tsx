@@ -433,7 +433,31 @@ export function ImportComplaintsDialog({
 
             <div className="space-y-2">
               <p className="text-sm font-medium">What each column holds</p>
-              <div className="overflow-x-auto rounded-lg border">
+              {/* Phones: one block per column instead of a wide table */}
+              <div className="divide-y rounded-lg border sm:hidden">
+                {columnLines.map((line) => (
+                  <div key={line.key} className="space-y-1.5 p-3">
+                    <p className="text-sm font-medium">{line.label}</p>
+                    <p className="line-clamp-2 text-xs text-muted-foreground">
+                      {line.examples.length ? line.examples.join(" · ") : <i>empty</i>}
+                    </p>
+                    <Select value={visibleMapping[line.key]} onValueChange={(v) => setField(line.key, v as ImportField)}>
+                      <SelectTrigger className="h-9 w-full" aria-label={`Import ${line.label} as`}>
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {IMPORT_FIELDS.map((f) => (
+                          <SelectItem key={f.value} value={f.value}>
+                            {f.label}
+                            {f.hint && <span className="ml-1 text-xs text-muted-foreground">– {f.hint}</span>}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                ))}
+              </div>
+              <div className="hidden overflow-x-auto rounded-lg border sm:block">
                 <table className="w-full text-sm">
                   <thead className="bg-muted/50 text-left">
                     <tr>

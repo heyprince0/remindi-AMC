@@ -184,3 +184,18 @@ export function complaintHistoryNotes(c: Complaint): string {
   if (c.remarks) parts.push(`Remarks: ${c.remarks}`)
   return parts.join('\n')
 }
+
+/** wa.me link; wa.me needs the country code, so 10-digit numbers are taken as Indian. */
+export function whatsappLink(phone: string): string {
+  const digits = phone.replace(/\D/g, '')
+  const full = digits.length === 10 ? `91${digits}` : digits
+  return `https://wa.me/${full}`
+}
+
+/** Left border colour of a complaint card on phones: a late or due follow-up wins over the status. */
+export const COMPLAINT_CARD_BORDER: Record<ComplaintStatus, string> = {
+  not_assigned: 'border-l-[3px] border-l-amber-500',
+  assigned: 'border-l-[3px] border-l-blue-500',
+  in_progress: 'border-l-[3px] border-l-violet-500',
+  resolved: 'border-l-[3px] border-l-alert-success',
+}

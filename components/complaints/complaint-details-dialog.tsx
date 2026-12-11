@@ -24,6 +24,7 @@ import {
   COMPLAINT_CHANNEL_LABELS, COMPLAINT_ROLE_LABELS, COMPLAINT_STATUS_CLASSES, COMPLAINT_STATUS_LABELS,
   FOLLOWUP_DUE_CLASSES, FOLLOWUP_KIND_LABELS, FOLLOWUP_MANUAL_KINDS,
   complaintDisplayStatus, daysBetweenKeys, followupDueLabel, followupDueState, formatComplaintDate, toLocalDateKey,
+  whatsappLink,
   type Complaint, type ComplaintFollowup, type FollowupKind, type FollowupManualKind,
 } from "@/lib/complaints"
 import {
@@ -56,13 +57,6 @@ function agoLabel(iso: string, todayKey: string) {
   if (days <= 0) return "today"
   if (days === 1) return "yesterday"
   return `${days} days ago`
-}
-
-/** wa.me needs the country code; 10-digit numbers are taken as Indian. */
-function whatsappLink(phone: string) {
-  const digits = phone.replace(/\D/g, "")
-  const full = digits.length === 10 ? `91${digits}` : digits
-  return `https://wa.me/${full}`
 }
 
 export type NewFollowup = { kind: FollowupManualKind; note: string; nextDate: string | null }

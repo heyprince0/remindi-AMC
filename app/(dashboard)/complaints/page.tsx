@@ -20,13 +20,17 @@ import {
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "@/components/ui/select"
+import {
+  DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
+import { cn } from "@/lib/utils"
 import { CustomerLookup, type CustomerLookupRecord } from "@/components/customer-lookup"
 import { supabase } from "@/lib/supabase"
 import { useAuth } from "@/lib/auth-context"
 import {
-  COMPLAINT_CHANNEL_LABELS, COMPLAINT_ROLE_LABELS, COMPLAINT_STATUS_CLASSES, COMPLAINT_STATUS_LABELS,
+  COMPLAINT_CARD_BORDER, COMPLAINT_CHANNEL_LABELS, COMPLAINT_ROLE_LABELS, COMPLAINT_STATUS_CLASSES, COMPLAINT_STATUS_LABELS,
   FOLLOWUP_DUE_CLASSES,
-  complaintDisplayStatus, followupDueLabel, followupDueState, formatComplaintDate, toLocalDateKey,
+  complaintDisplayStatus, followupDueLabel, followupDueState, formatComplaintDate, toLocalDateKey, whatsappLink,
   type Complaint, type ComplaintChannel, type ComplaintRaisedByRole, type ComplaintStatus, type FollowupKind,
 } from "@/lib/complaints"
 import { exportComplaintsXlsx } from "@/lib/complaint-import"
@@ -34,8 +38,8 @@ import { ImportComplaintsDialog } from "@/components/complaints/import-complaint
 import { ComplaintsOverview } from "@/components/complaints/complaints-overview"
 import { ComplaintDetailsDialog, type NewFollowup } from "@/components/complaints/complaint-details-dialog"
 import {
-  CalendarClock, CheckCircle2, Download, Eye, Loader2, MessageSquareWarning, Phone, Play, Plus, RotateCcw,
-  Search, Trash2, Upload, UserCheck, Wrench,
+  ArrowUpRight, CalendarClock, CheckCircle2, Download, Eye, Loader2, MessageSquare, MessageSquareWarning,
+  MoreHorizontal, Phone, Play, Plus, RotateCcw, Search, Trash2, Upload, UserCheck, Wrench,
 } from "lucide-react"
 import { toast } from "sonner"
 
@@ -508,9 +512,39 @@ export default function ComplaintsPage() {
   // ── Render ────────────────────────────────────────────────────────────────
   return (
     <DashboardLayout>
-      <div className="flex flex-col gap-6">
-        {/* Page Header */}
-        <div className="flex flex-col gap-2 md:flex-row md:items-center md:justify-between">
+      <div className="flex min-w-0 flex-col gap-6 overflow-x-hidden">
+        {/* ── MOBILE Header ── */}
+        <div className="flex items-center justify-between gap-2 md:hidden">
+          <div className="min-w-0">
+            <h1 className="text-xl font-bold leading-tight text-foreground">Complaints</h1>
+            <p className="mt-0.5 text-xs text-muted-foreground">
+              {isTechnician ? "Assigned to you or raised by you" : "Add, assign and track complaints"}
+            </p>
+          </div>
+          {isStaff && (
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button variant="outline" size="icon" className="size-9 shrink-0">
+                  <MoreHorizontal className="size-4" />
+                  <span className="sr-only">More actions</span>
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                <DropdownMenuItem onClick={() => setImportOpen(true)} disabled={!me || !orgId}>
+                  <Upload className="mr-2 size-4" />
+                  Import Excel
+                </DropdownMenuItem>
+                <DropdownMenuItem onClick={handleExport} disabled={pageLoading}>
+                  <Download className="mr-2 size-4" />
+                  Export Excel
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          )}
+        </div>
+
+        {/* ── DESKTOP Header ── */}
+        <div className="hidden md:flex md:flex-row md:items-center md:justify-between md:gap-2">
           <div>
             <h1 className="text-2xl font-bold text-foreground">Complaints</h1>
             <p className="text-muted-foreground">
@@ -539,13 +573,84 @@ export default function ComplaintsPage() {
           </div>
         </div>
 
-        {/* Overview (office staff) */}
+        {/* Overview (office staff, desktop only, like Contracts) */}
         {isStaff && (
-          <ComplaintsOverview complaints={complaints} technicians={technicians} loading={pageLoading} />
+          <div className="hidden md:block">
+            <ComplaintsOverview complaints={complaints} technicians={technicians} loading={pageLoading} />
+          </div>
         )}
 
-        {/* Search + added-by + status filter */}
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+        {/* ── MOBILE Filter Bar ── */}
+        <div className="flex flex-col gap-2 md:hidden">
+          <div className="relative">
+            <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+            <Input
+              type="search"
+              placeholder="Search complaints..."
+              className="h-10 w-full pl-10"
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+            />
+          </div>
+          {/* Horizontal scrollable filter pills */}
+          <div className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1" style={{ scrollbarWidth: "none" }}>
+            <Select value={statusFilter} onValueChange={(v) => setStatusFilter(v as StatusFilter)}>
+              <SelectTrigger
+                aria-label="Filter by status"
+                className={cn(
+                  "h-8 shrink-0 gap-1 rounded-full border px-3 text-xs",
+                  statusFilter !== "all" && "border-primary bg-primary/5 font-medium text-primary"
+                )}
+              >
+                <span className="max-w-[140px] truncate">
+                  {statusFilter === "all"
+                    ? "Status"
+                    : statusFilter === "followup_due"
+                      ? `Follow-up due (${counts.followup_due})`
+                      : `${COMPLAINT_STATUS_LABELS[statusFilter]} (${counts[statusFilter]})`}
+                </span>
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All statuses ({counts.all})</SelectItem>
+                <SelectItem value="followup_due">Follow-up due ({counts.followup_due})</SelectItem>
+                {(Object.keys(COMPLAINT_STATUS_LABELS) as ComplaintStatus[]).map((s) => (
+                  <SelectItem key={s} value={s}>
+                    {COMPLAINT_STATUS_LABELS[s]} ({counts[s]})
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <Select value={addedByFilter} onValueChange={(v) => setAddedByFilter(v as "anyone" | "mine")}>
+              <SelectTrigger
+                aria-label="Filter by who added the complaint"
+                className={cn(
+                  "h-8 shrink-0 gap-1 rounded-full border px-3 text-xs",
+                  addedByFilter !== "anyone" && "border-primary bg-primary/5 font-medium text-primary"
+                )}
+              >
+                <span className="truncate">{addedByFilter === "mine" ? `Added by me (${myCount})` : "Added by"}</span>
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="anyone">Added by anyone ({complaints.length})</SelectItem>
+                <SelectItem value="mine">Added by me ({myCount})</SelectItem>
+              </SelectContent>
+            </Select>
+            {/* One-tap call list */}
+            {counts.followup_due > 0 && statusFilter !== "followup_due" && (
+              <button
+                type="button"
+                onClick={() => setStatusFilter("followup_due")}
+                className="flex h-8 shrink-0 items-center gap-1 rounded-full border border-alert-due-today/40 bg-alert-due-today/10 px-3 text-xs font-medium text-alert-due-today"
+              >
+                <CalendarClock className="size-3.5" />
+                {counts.followup_due} follow-up{counts.followup_due === 1 ? "" : "s"} due
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* ── DESKTOP Filter Bar ── */}
+        <div className="hidden md:flex md:flex-row md:items-center md:gap-3">
           <div className="relative flex-1">
             <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
             <Input
@@ -557,7 +662,7 @@ export default function ComplaintsPage() {
             />
           </div>
           <Select value={addedByFilter} onValueChange={(v) => setAddedByFilter(v as "anyone" | "mine")}>
-            <SelectTrigger className="w-full sm:w-48" aria-label="Filter by who added the complaint">
+            <SelectTrigger className="w-48" aria-label="Filter by who added the complaint">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -566,7 +671,7 @@ export default function ComplaintsPage() {
             </SelectContent>
           </Select>
           <Select value={statusFilter} onValueChange={(v) => setStatusFilter(v as StatusFilter)}>
-            <SelectTrigger className="w-full sm:w-56" aria-label="Filter by status">
+            <SelectTrigger className="w-56" aria-label="Filter by status">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -630,7 +735,159 @@ export default function ComplaintsPage() {
             </CardContent>
           </Card>
         ) : (
-          <div className="flex flex-col gap-3">
+          <>
+          {/* ── MOBILE Cards ── */}
+          <div className="flex flex-col gap-3 pb-44 md:hidden">
+            <p className="px-0.5 text-xs text-muted-foreground">
+              <span className="font-medium text-foreground">{visibleComplaints.length}</span>{" "}
+              complaint{visibleComplaints.length !== 1 ? "s" : ""}{" "}
+              {statusFilter !== "all" || addedByFilter !== "anyone" || searchTerm.trim() ? "found" : "total"}
+            </p>
+            {visibleComplaints.map((c) => {
+              const status = complaintDisplayStatus(c)
+              const busy = busyId === c.id
+              const techName = technicianName(c.technician_id)
+              const dueState = followupDueState(c, todayKey)
+              const dueLabel = followupDueLabel(c, todayKey)
+              const border =
+                dueState === "late" ? "border-l-[3px] border-l-alert-overdue"
+                : dueState === "today" ? "border-l-[3px] border-l-alert-due-today"
+                : COMPLAINT_CARD_BORDER[status]
+              // The one next step that fits this complaint, as a button on the card
+              const nextAction =
+                isStaff && c.status !== "resolved" && !c.technician_id
+                  ? { label: "Assign", icon: UserCheck, run: () => openAssign(c) }
+                  : canProgress(c) && status === "assigned"
+                    ? { label: "Start", icon: Play, run: () => handleStart(c) }
+                    : canProgress(c) && status === "in_progress"
+                      ? { label: "Resolve", icon: CheckCircle2, run: () => openResolve(c) }
+                      : null
+              return (
+                <Card
+                  key={c.id}
+                  className={cn(
+                    "relative cursor-pointer gap-0 overflow-hidden py-0 transition-all hover:shadow-md active:scale-[0.99] active:shadow-none",
+                    border
+                  )}
+                  onClick={() => setDetailsId(c.id)}
+                >
+                  <div className="px-4 pt-4">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex min-w-0 items-center gap-3">
+                        <div className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-primary/10">
+                          <span className="text-sm font-semibold text-primary">
+                            {c.customer_name.charAt(0).toUpperCase()}
+                          </span>
+                        </div>
+                        <div className="min-w-0">
+                          <p className="break-words text-sm font-semibold leading-tight text-foreground">{c.customer_name}</p>
+                          <p className="mt-0.5 truncate text-xs text-muted-foreground">
+                            {[c.contact_name, c.customer_phone].filter(Boolean).join(" · ") || "No contact details"}
+                          </p>
+                        </div>
+                      </div>
+                      <Badge variant="outline" className={cn("shrink-0 text-[10px]", COMPLAINT_STATUS_CLASSES[status])}>
+                        {COMPLAINT_STATUS_LABELS[status]}
+                      </Badge>
+                    </div>
+
+                    <p className="mt-3 line-clamp-3 whitespace-pre-wrap text-sm">{c.problem_note}</p>
+
+                    {dueState && dueLabel && dueState !== "upcoming" && (
+                      <p className={cn("mt-2 flex items-center gap-1.5 text-xs font-semibold", FOLLOWUP_DUE_CLASSES[dueState])}>
+                        <CalendarClock className="size-3.5" />
+                        {dueLabel}
+                      </p>
+                    )}
+
+                    <div className="mt-3 grid grid-cols-2 gap-x-4 gap-y-3">
+                      <div className="min-w-0">
+                        <p className="mb-0.5 text-[10px] uppercase tracking-wide text-muted-foreground">Date</p>
+                        <p className="text-sm font-medium">
+                          {formatComplaintDate(c.complaint_date)}
+                        </p>
+                      </div>
+                      <div className="min-w-0">
+                        <p className="mb-0.5 text-[10px] uppercase tracking-wide text-muted-foreground">Technician</p>
+                        <p className={cn("truncate text-sm font-medium", !techName && "text-muted-foreground")}>
+                          {techName ?? "Not assigned"}
+                        </p>
+                      </div>
+                      {status === "resolved" ? (
+                        <div className="col-span-2 min-w-0">
+                          <p className="mb-0.5 text-[10px] uppercase tracking-wide text-muted-foreground">Resolved</p>
+                          <p className="truncate text-sm font-medium">
+                            {c.resolved_at ? formatDate(c.resolved_at) : "—"}
+                            {c.resolved_by_name ? ` by ${c.resolved_by_name}` : ""}
+                          </p>
+                        </div>
+                      ) : dueState === "upcoming" ? (
+                        <div className="col-span-2 min-w-0">
+                          <p className="mb-0.5 text-[10px] uppercase tracking-wide text-muted-foreground">Next follow-up</p>
+                          <p className="text-sm font-medium">{formatComplaintDate(c.next_followup_date)}</p>
+                        </div>
+                      ) : null}
+                    </div>
+                  </div>
+
+                  <div
+                    className="mt-3 flex items-center justify-between gap-2 border-t border-border px-4 py-2.5"
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    <p className="mr-1 min-w-0 flex-1 truncate text-xs text-muted-foreground">
+                      {c.channel ? `via ${COMPLAINT_CHANNEL_LABELS[c.channel]}` : `By ${c.created_by_name}`}
+                    </p>
+                    <div className="flex shrink-0 items-center gap-0.5">
+                      {c.customer_phone && (
+                        <>
+                          <Button asChild variant="ghost" size="icon" className="size-9 text-primary hover:bg-primary/10 hover:text-primary">
+                            <a href={`tel:${c.customer_phone}`} title="Call" aria-label={`Call ${c.customer_name}`}>
+                              <Phone className="size-4" />
+                            </a>
+                          </Button>
+                          <Button asChild variant="ghost" size="icon" className="size-9 text-green-600 hover:bg-green-50 hover:text-green-600">
+                            <a
+                              href={whatsappLink(c.customer_phone)}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              title="WhatsApp"
+                              aria-label={`WhatsApp ${c.customer_name}`}
+                            >
+                              <MessageSquare className="size-4" />
+                            </a>
+                          </Button>
+                        </>
+                      )}
+                      {isStaff && (
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          className="size-9 text-muted-foreground hover:text-destructive"
+                          disabled={busy}
+                          onClick={() => setDeleteTarget(c)}
+                          title="Delete"
+                          aria-label="Delete complaint"
+                        >
+                          <Trash2 className="size-4" />
+                        </Button>
+                      )}
+                      {nextAction ? (
+                        <Button size="sm" className="ml-1 h-9 px-3" disabled={busy} onClick={nextAction.run}>
+                          {busy ? <Loader2 className="mr-1 size-4 animate-spin" /> : <nextAction.icon className="mr-1 size-4" />}
+                          {nextAction.label}
+                        </Button>
+                      ) : (
+                        <ArrowUpRight className="ml-1 size-4 text-muted-foreground" />
+                      )}
+                    </div>
+                  </div>
+                </Card>
+              )
+            })}
+          </div>
+
+          {/* ── DESKTOP Cards ── */}
+          <div className="hidden md:flex md:flex-col md:gap-3">
             {visibleComplaints.map((c) => {
               const status = complaintDisplayStatus(c)
               const busy = busyId === c.id
@@ -751,12 +1008,26 @@ export default function ComplaintsPage() {
               )
             })}
           </div>
+          </>
+        )}
+
+        {/* ── MOBILE FAB — Add Complaint ── */}
+        {!technicianNotLinked && (
+          <button
+            className="fixed bottom-[80px] right-4 z-50 flex items-center gap-2 rounded-full bg-primary px-5 py-3 text-sm font-medium text-primary-foreground shadow-lg transition-all hover:shadow-xl active:scale-95 disabled:opacity-60 md:hidden"
+            onClick={openAdd}
+            disabled={!me}
+            aria-label="Add Complaint"
+          >
+            <Plus className="size-4" />
+            Add Complaint
+          </button>
         )}
       </div>
 
       {/* Add complaint */}
       <Dialog open={addOpen} onOpenChange={(open) => { if (!saving) setAddOpen(open) }}>
-        <DialogContent className="sm:max-w-lg">
+        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
           <DialogHeader>
             <DialogTitle>Add Complaint</DialogTitle>
             <DialogDescription>Search the customer, or add them if they are new.</DialogDescription>
