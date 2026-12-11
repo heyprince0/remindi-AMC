@@ -17,6 +17,8 @@ interface AddTechnicianJobModalProps {
   technicianId: string
   orgId: string
   userId: string
+  /** Shown in the title ("Add job for …") when opened from the technicians list */
+  technicianName?: string
   /** When passed from customer page — locks the customer field so user can't change it */
   customerId?: string
   customerName?: string
@@ -29,6 +31,7 @@ export function AddTechnicianJobModal({
   technicianId,
   orgId,
   userId,
+  technicianName,
   customerId: prefilledCustomerId,
   customerName: prefilledCustomerName,
 }: AddTechnicianJobModalProps) {
@@ -154,7 +157,7 @@ export function AddTechnicianJobModal({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>Add New Job</DialogTitle>
+          <DialogTitle>{technicianName ? `Add job for ${technicianName}` : 'Add New Job'}</DialogTitle>
         </DialogHeader>
         <form onSubmit={handleSubmit} className="space-y-4">
           <div className="space-y-2">
