@@ -30,6 +30,15 @@ import {
 } from "lucide-react"
 import { toast } from "sonner"
 import { AddTechnicianModal } from "@/components/add-technician-modal"
+import {
+  useTechnicianOverview,
+  OverviewPeriodBar,
+  OverviewTotals,
+  TechnicianCardStats,
+} from "@/components/technicians-overview"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+
+type CardSort = 'overdue' | 'due' | 'completed' | 'name'
 
 function parseSpecializations(raw: unknown): string[] {
   let current: unknown = raw
@@ -73,6 +82,20 @@ export default function TechniciansPage() {
   const [editingTechnician, setEditingTechnician] = useState<Technician | null>(null)
   const [currentOrgId, setCurrentOrgId] = useState<string | null>(null)
   const [isChecking, setIsChecking] = useState(true)
+  const [sortBy, setSortBy] = useState<CardSort>('overdue')
+
+  // Work numbers for the chosen period (daily / weekly / monthly)
+  const overview = useTechnicianOverview(currentOrgId)
+
+  const sortedTechnicians = [...filteredTechnicians].sort((a, b) => {
+    if (sortBy === 'name') return a.name.localeCompare(b.name)
+    const sa = overview.statsFor(a.id)
+    const sb = overview.statsFor(b.id)
+    const diff = sb[sortBy] - sa[sortBy]
+    if (diff !== 0) return diff
+    if (sb.overdue !== sa.overdue) return sb.overdue - sa.overdue
+    return a.name.localeCompare(b.name)
+  })
 
   const { maxTechnicians, currentTechnicianCount, status, planName, isLoading: limitsLoading } = usePlanLimits(currentOrgId)
 
@@ -192,6 +215,7 @@ export default function TechniciansPage() {
           .eq('org_id', currentOrgId)
         if (error) throw error
         setTechnicians(technicians.filter(t => t.id !== id))
+        setFilteredTechnicians(filteredTechnicians.filter(t => t.id !== id))
         toast.success('Technician deleted successfully')
       } catch (error) {
         console.error('Error deleting technician:', error)
@@ -234,6 +258,7 @@ export default function TechniciansPage() {
 
   const handleModalSuccess = () => {
     loadTechnicians()
+    overview.reload()
   }
 
   const handleUpgrade = () => {
@@ -281,16 +306,33 @@ export default function TechniciansPage() {
           </div>
         </div>
 
-        {/* ── Standalone Search Bar (no card) ── */}
-        <div className="relative">
-          <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-          <Input
-            type="search"
-            placeholder="Search technicians by name or phone..."
-            className="pl-10"
-            value={searchTerm}
-            onChange={(e) => handleSearch(e.target.value)}
-          />
+        {/* ── Work overview: period filter + team totals ── */}
+        <OverviewPeriodBar overview={overview} />
+        <OverviewTotals overview={overview} technicians={filteredTechnicians} />
+
+        {/* ── Search + sort ── */}
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+          <div className="relative flex-1">
+            <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+            <Input
+              type="search"
+              placeholder="Search technicians by name or phone..."
+              className="pl-10"
+              value={searchTerm}
+              onChange={(e) => handleSearch(e.target.value)}
+            />
+          </div>
+          <Select value={sortBy} onValueChange={(v) => setSortBy(v as CardSort)}>
+            <SelectTrigger className="w-full sm:w-52" aria-label="Sort technicians">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="overdue">Most overdue first</SelectItem>
+              <SelectItem value="due">Most due first</SelectItem>
+              <SelectItem value="completed">Most completed first</SelectItem>
+              <SelectItem value="name">Name (A–Z)</SelectItem>
+            </SelectContent>
+          </Select>
         </div>
 
         {/* Technicians Grid (clickable cards) */}
@@ -302,7 +344,7 @@ export default function TechniciansPage() {
               {searchTerm ? 'No technicians found matching your search' : 'No technicians yet'}
             </div>
           ) : (
-            filteredTechnicians.map((tech) => (
+            sortedTechnicians.map((tech) => (
               <Card
                 key={tech.id}
                 className="cursor-pointer transition-shadow hover:shadow-md"
@@ -377,12 +419,17 @@ export default function TechniciansPage() {
                       </Badge>
                     )}
                   </div>
+                  <TechnicianCardStats
+                    stats={overview.statsFor(tech.id)}
+                    loading={overview.loading}
+                    periodWord={overview.periodWord}
+                  />
                   <div className="flex items-center justify-between pt-2 border-t border-border">
                     <div className="flex flex-col gap-1.5">
                       <div className="flex items-center gap-2 text-sm">
                         <Briefcase className="size-4 text-muted-foreground" />
                         <span className="text-foreground font-medium">{tech.jobCount}</span>
-                        <span className="text-muted-foreground">assigned jobs</span>
+                        <span className="text-muted-foreground">open jobs in total</span>
                       </div>
                       {getStatusBadge(tech.status)}
                     </div>
@@ -393,6 +440,12 @@ export default function TechniciansPage() {
             ))
           )}
         </div>
+        {!loading && filteredTechnicians.length > 0 && (
+          <p className="text-xs text-muted-foreground">
+            <strong>Due</strong> = pending jobs due in the chosen period (today or later).{" "}
+            <strong>Overdue</strong> = every pending job past its due date, whatever the period.
+          </p>
+        )}
 
         {/* Add/Edit Technician Modal */}
         {user && currentOrgId && (
