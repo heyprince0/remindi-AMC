@@ -49,20 +49,20 @@ export const emptyStats = (): TechStats => ({ assigned: 0, completed: 0, due: 0,
 
 // ── Date helpers (all in the browser's local time) ──────────────────────────
 
-function toKey(d: Date): string {
+export function toKey(d: Date): string {
   const y = d.getFullYear()
   const m = String(d.getMonth() + 1).padStart(2, "0")
   const day = String(d.getDate()).padStart(2, "0")
   return `${y}-${m}-${day}`
 }
 
-function addDays(d: Date, n: number): Date {
+export function addDays(d: Date, n: number): Date {
   const r = new Date(d)
   r.setDate(r.getDate() + n)
   return r
 }
 
-function getRange(period: OverviewPeriod, offset: number): { start: Date; end: Date } {
+export function getRange(period: OverviewPeriod, offset: number): { start: Date; end: Date } {
   const today = new Date()
   today.setHours(0, 0, 0, 0)
   if (period === "day") {
@@ -79,7 +79,7 @@ function getRange(period: OverviewPeriod, offset: number): { start: Date; end: D
   return { start, end }
 }
 
-function rangeLabel(period: OverviewPeriod, offset: number, start: Date, end: Date): string {
+export function rangeLabel(period: OverviewPeriod, offset: number, start: Date, end: Date): string {
   if (period === "day") {
     if (offset === 0) return "Today"
     if (offset === -1) return "Yesterday"
@@ -97,7 +97,7 @@ function rangeLabel(period: OverviewPeriod, offset: number, start: Date, end: Da
   return offset === 0 ? `This month · ${label}` : label
 }
 
-const PERIOD_WORD: Record<OverviewPeriod, string> = { day: "today", week: "this week", month: "this month" }
+export const PERIOD_WORD: Record<OverviewPeriod, string> = { day: "today", week: "this week", month: "this month" }
 
 // ── Hook: loads jobs for the chosen period and counts them per technician ──
 
@@ -196,7 +196,11 @@ export type TechnicianOverview = ReturnType<typeof useTechnicianOverview>
 
 // ── Period filter ───────────────────────────────────────────────────────────
 
-export function OverviewPeriodBar({ overview }: { overview: TechnicianOverview }) {
+export function OverviewPeriodBar({
+  overview,
+}: {
+  overview: Pick<TechnicianOverview, "period" | "setPeriod" | "offset" | "setOffset" | "label">
+}) {
   const { period, setPeriod, offset, setOffset, label } = overview
   return (
     <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -324,7 +328,7 @@ const TONE_TEXT = {
   danger: "text-alert-overdue",
 } as const
 
-type Tone = keyof typeof TONE_TEXT
+export type Tone = keyof typeof TONE_TEXT
 
 function MiniStat({ label, value, loading, tone = "default" }: { label: string; value: number; loading: boolean; tone?: Tone }) {
   return (
@@ -339,7 +343,7 @@ function MiniStat({ label, value, loading, tone = "default" }: { label: string; 
   )
 }
 
-function StatTile({
+export function StatTile({
   icon,
   label,
   value,
