@@ -248,7 +248,7 @@ export async function dispatchPending(opts: { ids?: string[]; limit?: number } =
         try {
           await webpush.sendNotification(s.subscription as any, payload, {
             TTL: URGENT_TYPES.has(n.type) ? 24 * 3600 : 12 * 3600,
-            urgency: URGENT_TYPES.has(n.type) ? 'high' : 'normal',
+            urgency: (URGENT_TYPES.has(n.type) ? 'high' : 'normal') as 'high' | 'normal',
           })
           ok++
           await db
