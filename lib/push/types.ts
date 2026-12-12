@@ -1,7 +1,9 @@
 // Notification types, shared by the settings UI, the history page and the server.
 // Keep in step with the CHECK constraint on public.notifications.type.
 
-export type NotificationAudience = "business" | "technician" | "any"
+// "plan" types are stored with audience 'business' but go to the owner, admins
+// and every member (no opt-in needed), never to technicians.
+export type NotificationAudience = "business" | "technician" | "plan" | "any"
 
 export interface NotificationTypeInfo {
   type: string
@@ -18,6 +20,11 @@ export const NOTIFICATION_TYPES: NotificationTypeInfo[] = [
   { type: "contract_expiring_7d", audience: "business", label: "Contract ending in 7 days", description: "A week before a contract ends" },
   { type: "contract_expiring_1d", audience: "business", label: "Contract ending tomorrow", description: "The day before a contract ends" },
   { type: "booking_new", audience: "business", label: "New service bookings", description: "When someone else adds a complaint / booking" },
+  // Plan and billing (owner, admins and members)
+  { type: "plan_trial_ending", audience: "plan", label: "Free trial ending", description: "3 days and 1 day before your trial ends" },
+  { type: "plan_expiring", audience: "plan", label: "Plan ending soon", description: "7, 3 and 1 day before your plan ends" },
+  { type: "plan_expired", audience: "plan", label: "Plan expired", description: "The day after it ends, when it turns read-only, and when it locks" },
+  { type: "plan_renewed", audience: "plan", label: "Payment received", description: "When your plan is activated, renewed or changed" },
   // Technician
   { type: "job_assigned", audience: "technician", label: "New service assigned", description: "When a service or job is assigned to you" },
   { type: "booking_assigned", audience: "technician", label: "New booking assigned", description: "When a customer booking is assigned to you" },
