@@ -146,6 +146,20 @@ export function NotificationSettings() {
     [isTechnician]
   )
   const businessTypesActive = !isMember || prefs.business_opt_in
+  const planTypes = useMemo(() => NOTIFICATION_TYPES.filter((t) => t.audience === "plan"), [])
+
+  const renderTypeRow = (t: (typeof NOTIFICATION_TYPES)[number]) => {
+    const on = !prefs.disabled_types.includes(t.type)
+    return (
+      <li key={t.type} className="flex items-center justify-between gap-4 py-3 first:pt-0 last:pb-0">
+        <div className="min-w-0">
+          <Label htmlFor={`pref-${t.type}`} className="text-sm font-medium">{t.label}</Label>
+          <p className="text-xs text-muted-foreground">{t.description}</p>
+        </div>
+        <Switch id={`pref-${t.type}`} checked={on} onCheckedChange={(v) => toggleType(t.type, v)} />
+      </li>
+    )
+  }
 
   // ── Permission status line ──
   const status: { label: string; tone: "ok" | "warn" | "off" | "bad"; text: string } = (() => {
@@ -325,19 +339,21 @@ export function NotificationSettings() {
           )}
 
           <ul className={cn("divide-y", !businessTypesActive && "opacity-50 pointer-events-none")}>
-            {visibleTypes.map((t) => {
-              const on = !prefs.disabled_types.includes(t.type)
-              return (
-                <li key={t.type} className="flex items-center justify-between gap-4 py-3 first:pt-0 last:pb-0">
-                  <div className="min-w-0">
-                    <Label htmlFor={`pref-${t.type}`} className="text-sm font-medium">{t.label}</Label>
-                    <p className="text-xs text-muted-foreground">{t.description}</p>
-                  </div>
-                  <Switch id={`pref-${t.type}`} checked={on} onCheckedChange={(v) => toggleType(t.type, v)} />
-                </li>
-              )
-            })}
+            {visibleTypes.map(renderTypeRow)}
           </ul>
+
+          {/* Plan and billing: owner, admins and every member, no opt-in needed. */}
+          {!isTechnician && (
+            <div className="space-y-2 border-t pt-4">
+              <div>
+                <p className="text-sm font-medium">Plan and billing</p>
+                <p className="text-xs text-muted-foreground">
+                  Before and after your plan or trial ends, and when a payment is received.
+                </p>
+              </div>
+              <ul className="divide-y">{planTypes.map(renderTypeRow)}</ul>
+            </div>
+          )}
 
           <p className="flex items-start gap-2 text-xs text-muted-foreground">
             <Info className="size-3.5 shrink-0 mt-0.5" />

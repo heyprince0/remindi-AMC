@@ -6,6 +6,7 @@ import { format, isToday, isYesterday } from "date-fns"
 import {
   Bell, CalendarClock, AlertTriangle, FileWarning, MessageSquarePlus, UserPlus,
   CalendarSync, XCircle, CalendarDays, Clock, Send, CheckCheck, Loader2, Inbox,
+  Hourglass, CircleAlert, CreditCard,
   type LucideIcon,
 } from "lucide-react"
 import { toast } from "sonner"
@@ -33,6 +34,10 @@ const TYPE_ICONS: Record<string, LucideIcon> = {
   job_upcoming: Clock,
   job_rescheduled: CalendarSync,
   job_cancelled: XCircle,
+  plan_trial_ending: Hourglass,
+  plan_expiring: Hourglass,
+  plan_expired: CircleAlert,
+  plan_renewed: CreditCard,
   test: Send,
 }
 
@@ -69,7 +74,9 @@ export function NotificationHistory() {
   const [type, setType] = useState<string>("all")
 
   const typeOptions = NOTIFICATION_TYPES.filter(
-    (t) => t.audience === "any" || t.audience === (role === "technician" ? "technician" : "business")
+    (t) =>
+      t.audience === "any" ||
+      (role === "technician" ? t.audience === "technician" : t.audience === "business" || t.audience === "plan")
   )
 
   const load = useCallback(
