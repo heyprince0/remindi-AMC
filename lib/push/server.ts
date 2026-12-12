@@ -1,7 +1,7 @@
 // Server-only push code. Never import this from a client component: it reads
 // the service-role key and the VAPID private key.
 
-import { createHmac, timingSafeEqual } from 'crypto'
+import { createECDH, createHmac, timingSafeEqual } from 'crypto'
 import webpush from 'web-push'
 import { createClient, type SupabaseClient, type User } from '@supabase/supabase-js'
 
@@ -17,20 +17,57 @@ export function supabaseAdmin(): SupabaseClient {
   return adminClient
 }
 
+// Env values pasted into dashboards often carry quotes, spaces or a newline.
+function cleanEnv(value: string | undefined): string {
+  return (value || '').trim().replace(/^["']|["']$/g, '').trim()
+}
+const vapidPublicKey = () => cleanEnv(process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY)
+const vapidPrivateKey = () => cleanEnv(process.env.VAPID_PRIVATE_KEY)
+
+function vapidSubject(): string {
+  const raw = cleanEnv(process.env.VAPID_EMAIL)
+  const fallback = 'https://www.remindi.online'
+  if (!raw) return fallback
+  if (/^https:\/\/\S+$/.test(raw)) return raw
+  const email = raw.replace(/^mailto:/i, '').trim()
+  return /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(email) ? `mailto:${email}` : fallback
+}
+
+let vapidCheck: string | null | undefined
+/** Checks both VAPID keys decode and belong together. Never returns key material. */
+function vapidKeyError(): string | null {
+  if (vapidCheck !== undefined) return vapidCheck
+  vapidCheck = (() => {
+    try {
+      const pub = Buffer.from(vapidPublicKey(), 'base64url')
+      const priv = Buffer.from(vapidPrivateKey(), 'base64url')
+      if (pub.length !== 65 || pub[0] !== 4) return 'NEXT_PUBLIC_VAPID_PUBLIC_KEY is not a valid VAPID public key'
+      if (priv.length !== 32) return 'VAPID_PRIVATE_KEY is not a valid VAPID private key'
+      const ecdh = createECDH('prime256v1')
+      ecdh.setPrivateKey(priv)
+      if (!ecdh.getPublicKey().equals(pub)) {
+        return 'VAPID keys do not match: VAPID_PRIVATE_KEY is not the private half of NEXT_PUBLIC_VAPID_PUBLIC_KEY'
+      }
+      return null
+    } catch {
+      return 'VAPID keys could not be read'
+    }
+  })()
+  return vapidCheck
+}
+
 let vapidReady = false
 export function pushConfigError(): string | null {
-  if (!process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY || !process.env.VAPID_PRIVATE_KEY) {
+  if (!vapidPublicKey() || !vapidPrivateKey()) {
     return 'Push is not configured: NEXT_PUBLIC_VAPID_PUBLIC_KEY and VAPID_PRIVATE_KEY must be set'
   }
   if (!process.env.SUPABASE_SERVICE_ROLE_KEY) return 'SUPABASE_SERVICE_ROLE_KEY is not set'
-  return null
+  return vapidKeyError()
 }
 
 function ensureVapid() {
   if (vapidReady) return
-  let subject = process.env.VAPID_EMAIL || 'https://www.remindi.online'
-  if (!/^(mailto:|https:)/.test(subject)) subject = `mailto:${subject}`
-  webpush.setVapidDetails(subject, process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY!, process.env.VAPID_PRIVATE_KEY!)
+  webpush.setVapidDetails(vapidSubject(), vapidPublicKey(), vapidPrivateKey())
   vapidReady = true
 }
 
@@ -260,8 +297,17 @@ export async function dispatchPending(opts: { ids?: string[]; limit?: number } =
           const code: number | undefined = err?.statusCode
           const message = `${code ?? 'network'}: ${String(err?.body || err?.message || err).slice(0, 200)}`
           errors.push(message)
-          // 404/410: the browser unsubscribed or the subscription expired. Remove it.
-          if (code === 404 || code === 410 || s.failure_count + 1 >= DROP_SUBSCRIPTION_AFTER_FAILURES) {
+          // 404/410: the browser unsubscribed or the subscription expired.
+          // 401/403: callers check pushConfigError() first, so our keys are a valid
+          // pair; the device subscribed with an older key and can never receive.
+          // The browser re-subscribes with the current key on its next visit.
+          if (
+            code === 404 ||
+            code === 410 ||
+            code === 401 ||
+            code === 403 ||
+            s.failure_count + 1 >= DROP_SUBSCRIPTION_AFTER_FAILURES
+          ) {
             deadSubs.add(s.id)
             result.removedSubscriptions++
             await db.from('push_subscriptions').delete().eq('id', s.id)

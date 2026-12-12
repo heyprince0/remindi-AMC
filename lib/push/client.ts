@@ -67,6 +67,69 @@ async function authHeaders(): Promise<Record<string, string>> {
   return { "Content-Type": "application/json", Authorization: `Bearer ${token}` }
 }
 
+function vapidPublicKey(): string {
+  return (process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY || "").trim().replace(/^["']|["']$/g, "").trim()
+}
+
+function sameKey(sub: PushSubscription, key: Uint8Array): boolean {
+  const current = sub.options?.applicationServerKey
+  if (!current) return false
+  const bytes = new Uint8Array(current)
+  return bytes.length === key.length && bytes.every((b, i) => b === key[i])
+}
+
+/** Subscribe with `key`, replacing a subscription made with another key. */
+async function subscribeWithKey(reg: ServiceWorkerRegistration, key: Uint8Array): Promise<PushSubscription> {
+  const existing = await reg.pushManager.getSubscription()
+  if (existing && sameKey(existing, key)) return existing
+  if (existing) await existing.unsubscribe()
+  const options = { userVisibleOnly: true, applicationServerKey: key as BufferSource }
+  try {
+    return await reg.pushManager.subscribe(options)
+  } catch (err) {
+    // Chrome sometimes fails once with "Registration failed - push service error"
+    // after a key change or a stale registration. Clear it and try once more.
+    if (!(err instanceof DOMException && err.name === "AbortError")) throw err
+    await (await reg.pushManager.getSubscription())?.unsubscribe()
+    await new Promise((r) => setTimeout(r, 1000))
+    return await reg.pushManager.subscribe(options)
+  }
+}
+
+async function saveOnServer(sub: PushSubscription): Promise<{ ok: true } | { ok: false; error: string }> {
+  const res = await fetch("/api/push/subscribe", {
+    method: "POST",
+    headers: await authHeaders(),
+    body: JSON.stringify({ subscription: sub.toJSON() }),
+  })
+  if (!res.ok) {
+    const data = await res.json().catch(() => ({}))
+    return { ok: false, error: data.error || "Could not save this device." }
+  }
+  return { ok: true }
+}
+
+/**
+ * On page load: if this device subscribed with an older VAPID key (keys were
+ * rotated), quietly re-subscribe with the current one. Never asks permission.
+ */
+export async function syncPushSubscription(): Promise<void> {
+  try {
+    const key = vapidPublicKey()
+    if (!key || getPushSupport() !== "supported" || Notification.permission !== "granted") return
+    const reg = await navigator.serviceWorker.getRegistration("/")
+    const existing = await reg?.pushManager.getSubscription()
+    if (!reg || !existing) return
+    const keyBytes = urlBase64ToUint8Array(key)
+    if (sameKey(existing, keyBytes)) return
+    const { data } = await supabase.auth.getSession()
+    if (!data.session) return
+    await saveOnServer(await subscribeWithKey(reg, keyBytes))
+  } catch (err) {
+    console.warn("[push] could not refresh subscription:", err)
+  }
+}
+
 /** Ask permission (must run from a click), subscribe this device and save it. */
 export async function enablePush(): Promise<{ ok: true } | { ok: false; error: string }> {
   try {
@@ -76,7 +139,7 @@ export async function enablePush(): Promise<{ ok: true } | { ok: false; error: s
     }
     if (support !== "supported") return { ok: false, error: "This browser does not support push notifications." }
 
-    const vapidKey = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY
+    const vapidKey = vapidPublicKey()
     if (!vapidKey) return { ok: false, error: "Push notifications are not configured on the server yet." }
 
     const permission = await Notification.requestPermission()
@@ -91,37 +154,18 @@ export async function enablePush(): Promise<{ ok: true } | { ok: false; error: s
     }
 
     const reg = await getRegistration()
-    const key = urlBase64ToUint8Array(vapidKey)
-    let sub = await reg.pushManager.getSubscription()
-
-    // Re-use the existing subscription unless it was made with another key.
-    if (sub) {
-      const current = sub.options?.applicationServerKey
-      const same =
-        current &&
-        new Uint8Array(current).length === key.length &&
-        new Uint8Array(current).every((b, i) => b === key[i])
-      if (!same) {
-        await sub.unsubscribe()
-        sub = null
-      }
-    }
-    if (!sub) {
-      sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key as BufferSource })
-    }
-
-    const res = await fetch("/api/push/subscribe", {
-      method: "POST",
-      headers: await authHeaders(),
-      body: JSON.stringify({ subscription: sub.toJSON() }),
-    })
-    if (!res.ok) {
-      const data = await res.json().catch(() => ({}))
-      return { ok: false, error: data.error || "Could not save this device." }
-    }
-    return { ok: true }
+    const sub = await subscribeWithKey(reg, urlBase64ToUint8Array(vapidKey))
+    return await saveOnServer(sub)
   } catch (err) {
     console.error("[push] enable failed:", err)
+    if (err instanceof DOMException && err.name === "AbortError") {
+      return {
+        ok: false,
+        error:
+          "This browser's push service refused to register. Check your internet connection and try again. " +
+          "In Brave, turn on \"Use Google services for push messaging\" in settings; otherwise try Chrome, Edge or Firefox.",
+      }
+    }
     return { ok: false, error: err instanceof Error ? err.message : "Could not turn on notifications." }
   }
 }
