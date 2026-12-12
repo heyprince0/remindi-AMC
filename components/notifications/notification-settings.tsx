@@ -14,6 +14,7 @@ import { Switch } from "@/components/ui/switch"
 import { Label } from "@/components/ui/label"
 import { supabase } from "@/lib/supabase"
 import { useAuth } from "@/lib/auth-context"
+import { snoozePushPrompt } from "@/components/notifications/enable-notifications-prompt"
 import {
   disablePush, enablePush, getCurrentSubscription, getPermission, getPushSupport,
   removeDevice, sendTestNotification, type PushSupport,
@@ -92,6 +93,8 @@ export function NotificationSettings() {
     setBusy("disable")
     const res = await disablePush()
     setBusy(null)
+    // They chose to turn it off here: don't bring the dashboard popup back soon.
+    if (res.ok && user) snoozePushPrompt(user.id, 30)
     if (res.ok) toast.success("Notifications turned off for this device")
     else toast.error(res.error)
     refresh()

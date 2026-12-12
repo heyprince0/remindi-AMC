@@ -3,6 +3,7 @@
 import { useEffect } from 'react'
 import { useAuth } from '@/lib/auth-context'
 import { ServiceTypeProvider } from '@/lib/service-type-context'   // ⬅ ADD
+import { EnableNotificationsPrompt } from '@/components/notifications/enable-notifications-prompt'
 
 export default function DashboardLayout({
   children,
@@ -31,6 +32,7 @@ export default function DashboardLayout({
   return (
     <ServiceTypeProvider>
       {children}
+      <EnableNotificationsPrompt />
     </ServiceTypeProvider>
   )
 }
