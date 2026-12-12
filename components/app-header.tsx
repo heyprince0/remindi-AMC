@@ -1,7 +1,8 @@
 "use client"
 
 import { useEffect, useState } from "react"
-import { Bell, Sparkles, ArrowRight } from "lucide-react"
+import Link from "next/link"
+import { Bell, BellRing, Sparkles, ArrowRight } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { SidebarTrigger } from "@/components/ui/sidebar"
 import {
@@ -215,6 +216,31 @@ export function AppHeader() {
   // (Realtime listener on "contracts" removed: the table is not in the
   // supabase_realtime publication, so it never fired.)
 
+  // Unread push notifications (history at /notifications)
+  const [unreadPushCount, setUnreadPushCount] = useState(0)
+  useEffect(() => {
+    if (!user?.id) return
+    const userId = user.id
+    const loadUnread = async () => {
+      const { count } = await supabase
+        .from("notifications")
+        .select("id", { count: "exact", head: true })
+        .eq("user_id", userId)
+        .is("read_at", null)
+      setUnreadPushCount(count ?? 0)
+    }
+    loadUnread()
+    const onVisible = () => {
+      if (document.visibilityState === "visible") loadUnread()
+    }
+    window.addEventListener("remindi:notifications-changed", loadUnread)
+    document.addEventListener("visibilitychange", onVisible)
+    return () => {
+      window.removeEventListener("remindi:notifications-changed", loadUnread)
+      document.removeEventListener("visibilitychange", onVisible)
+    }
+  }, [user?.id])
+
   const totalCount = expiredCount + todayServicingCount + expiringSoonCount
 
   const handleUpgrade = () => setShowUpgradeModal(true)
@@ -382,6 +408,9 @@ export function AppHeader() {
                     {totalCount > 9 ? "9+" : totalCount}
                   </Badge>
                 )}
+                {totalCount === 0 && unreadPushCount > 0 && (
+                  <span className="absolute top-1.5 right-1.5 size-2 rounded-full bg-primary" aria-hidden />
+                )}
                 <span className="sr-only">Notifications</span>
               </Button>
             </DropdownMenuTrigger>
@@ -410,6 +439,18 @@ export function AppHeader() {
                   </DropdownMenuItem>
                 ))
               )}
+              <DropdownMenuSeparator />
+              <DropdownMenuItem asChild className="py-2.5">
+                <Link href="/notifications" className="flex items-center gap-2">
+                  <BellRing className="size-4" />
+                  <span className="flex-1 text-sm font-medium">All notifications</span>
+                  {unreadPushCount > 0 && (
+                    <Badge variant="secondary" className="h-5 px-1.5 text-[10px]">
+                      {unreadPushCount > 99 ? "99+" : unreadPushCount} new
+                    </Badge>
+                  )}
+                </Link>
+              </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
         </div>

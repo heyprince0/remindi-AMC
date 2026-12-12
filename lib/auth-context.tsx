@@ -127,12 +127,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           if (!orgError && orgData?.name) setOrgName(orgData.name)
           else setOrgName(null)
 
-          // For technician role, fetch linked technician_id
+          // For technician role, fetch linked technician_id.
+          // technicians.user_id is the admin who created the record; the
+          // technician's own login is technicians.linked_user_id.
           if (data.role === 'technician') {
             const { data: techData } = await supabase
               .from('technicians')
               .select('id')
-              .eq('user_id', user.id)
+              .eq('linked_user_id', user.id)
               .eq('org_id', data.org_id)
               .maybeSingle()
             setTechnicianId(techData?.id || null)

@@ -4,6 +4,7 @@ import { Analytics } from '@vercel/analytics/next'
 import { SpeedInsights } from '@vercel/speed-insights/next'
 import { AuthProvider } from '@/lib/auth-context'
 import { Toaster } from 'sonner'
+import { ServiceWorkerRegister } from '@/components/service-worker-register'
 import Script from 'next/script'   // ✅ added
 import './globals.css'
 
@@ -17,7 +18,14 @@ export const metadata: Metadata = {
   manifest: '/manifest.json',
   icons: {
     icon: '/remindi-logo.png',
-    apple: '/remindi-logo.png',
+    apple: '/icons/apple-touch-icon.png',
+  },
+  // iOS: needed for "Add to Home Screen" to open as an app, which is also
+  // what makes Web Push available on iPhone (iOS 16.4+).
+  appleWebApp: {
+    capable: true,
+    title: 'Remindi',
+    statusBarStyle: 'default',
   },
 }
 
@@ -41,6 +49,7 @@ export default function RootLayout({
           {children}
           <Toaster />
         </AuthProvider>
+        <ServiceWorkerRegister />
         <Analytics />
         <SpeedInsights />
       </body>

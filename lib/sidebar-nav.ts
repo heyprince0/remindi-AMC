@@ -3,7 +3,7 @@
 import {
   LayoutDashboard, Users, FileText, Wrench, Bell, History, BarChart3,
   Settings, FileCheck, Receipt, UsersRound, CreditCard, Package,
-  ClipboardList, Wallet, MessageSquareWarning,
+  ClipboardList, Wallet, MessageSquareWarning, BellRing,
   type LucideIcon,
 } from "lucide-react"
 
@@ -28,6 +28,7 @@ export const MEMBER_NAV_ITEMS: NavItem[] = [
   { title: "Technicians", icon: Wrench, href: "/technicians" },
   { title: "Inventory", icon: Package, href: "/stocks" },
   { title: "Service Alerts", icon: Bell, href: "/alerts" },
+  { title: "Notifications", icon: BellRing, href: "/notifications" },
   { title: "Service History", icon: History, href: "/history" },
   { title: "Reports", icon: BarChart3, href: "/reports" },
 ]
@@ -41,6 +42,7 @@ export const ADMIN_ONLY_NAV_ITEMS: NavItem[] = [
 export const TECHNICIAN_NAV_ITEMS: NavItem[] = [
   { title: "Work Reports", icon: ClipboardList, href: "/daily-work-reports" },
   { title: "My Services", icon: Bell, href: "/technician-alerts" },
+  { title: "Notifications", icon: BellRing, href: "/notifications" },
   { title: "Complaints", icon: MessageSquareWarning, href: "/complaints" },
   { title: "My Expenses", icon: Wallet, href: "/technician-expenses" },
 ]

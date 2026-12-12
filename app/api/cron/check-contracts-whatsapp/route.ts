@@ -3,6 +3,7 @@ export const maxDuration = 60
 
 import { createClient } from '@supabase/supabase-js'
 import { NextResponse } from 'next/server'
+import { isCronAuthorized } from '@/lib/cron-auth'
 
 const supabase = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -95,9 +96,12 @@ async function sendWA(templateName: string, phone: string, components: Record<st
   }
 }
 
-export async function GET() {
+export async function GET(req: Request) {
   if (!process.env.CRON_SECRET) {
     return NextResponse.json({ error: 'Server misconfiguration' }, { status: 500 })
+  }
+  if (!isCronAuthorized(req)) {
+    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   }
 
   try {
