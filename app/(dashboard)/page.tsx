@@ -26,7 +26,6 @@ import {
   CalendarDays,
 } from "lucide-react"
 import { AddContractModal } from "@/components/add-contract-modal"
-import { subscribeToNotifications } from "@/lib/push-notifications"
 import { toast } from "sonner"
 import LimitReachedModal, { LimitModalType } from "@/components/billing/limit-reached-modal"
 import PlanSelectionModal from "@/components/billing/PlanSelectionModal"
@@ -78,7 +77,6 @@ export default function DashboardPage() {
   const [upcomingServices, setUpcomingServices] = useState<UpcomingService[]>([])
   const [loading, setLoading] = useState(true)
   const [modalOpen, setModalOpen] = useState(false)
-  const [notificationLoading, setNotificationLoading] = useState(false)
 
   const [currentOrgId, setCurrentOrgId] = useState<string | null>(null)
 
@@ -406,21 +404,6 @@ export default function DashboardPage() {
   // those tables are not in the supabase_realtime publication, so the
   // listeners never received any event, but each one still held a
   // database-backed Realtime subscription.
-
-  const handleEnableNotifications = async () => {
-    if (!user?.id) {
-      toast.error("User not found")
-      return
-    }
-    setNotificationLoading(true)
-    const result = await subscribeToNotifications(user.id)
-    if (result.success) {
-      toast.success("Notifications enabled successfully!")
-    } else {
-      toast.error(result.error || "Failed to enable notifications")
-    }
-    setNotificationLoading(false)
-  }
 
   const handleAddClick = () => {
     const blocked = checkAndShowLimitModal(false)

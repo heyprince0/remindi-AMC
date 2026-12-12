@@ -1,14 +1,13 @@
 import { timingSafeEqual } from 'crypto'
 
 /**
- * True when the request carries CRON_SECRET, in any of the forms schedulers
- * commonly send it:
+ * True when the request carries the secret (CRON_SECRET by default), in any
+ * of the forms schedulers commonly send it:
  *   Authorization: Bearer <secret>   (Vercel Cron, pg_net)
  *   x-internal-secret: <secret>
  *   ?secret=<secret>                 (URL-only cron services)
  */
-export function isCronAuthorized(req: Request): boolean {
-  const secret = process.env.CRON_SECRET
+export function isCronAuthorized(req: Request, secret = process.env.CRON_SECRET): boolean {
   if (!secret) return false
 
   const auth = req.headers.get('authorization') || ''
