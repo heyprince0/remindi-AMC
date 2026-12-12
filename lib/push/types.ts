@@ -19,7 +19,7 @@ export const NOTIFICATION_TYPES: NotificationTypeInfo[] = [
   { type: "service_overdue", audience: "business", label: "Overdue services", description: "1, 3 and 7 days after a missed service date" },
   { type: "contract_expiring_7d", audience: "business", label: "Contract ending in 7 days", description: "A week before a contract ends" },
   { type: "contract_expiring_1d", audience: "business", label: "Contract ending tomorrow", description: "The day before a contract ends" },
-  { type: "booking_new", audience: "business", label: "New service bookings", description: "When someone else adds a complaint / booking" },
+  { type: "booking_new", audience: "business", label: "New complaints", description: "When someone else adds a complaint" },
   // Plan and billing (owner, admins and members)
   { type: "plan_trial_ending", audience: "plan", label: "Free trial ending", description: "3 days and 1 day before your trial ends" },
   { type: "plan_expiring", audience: "plan", label: "Plan ending soon", description: "7, 3 and 1 day before your plan ends" },
@@ -27,7 +27,7 @@ export const NOTIFICATION_TYPES: NotificationTypeInfo[] = [
   { type: "plan_renewed", audience: "plan", label: "Payment received", description: "When your plan is activated, renewed or changed" },
   // Technician
   { type: "job_assigned", audience: "technician", label: "New service assigned", description: "When a service or job is assigned to you" },
-  { type: "booking_assigned", audience: "technician", label: "New booking assigned", description: "When a customer booking is assigned to you" },
+  { type: "booking_assigned", audience: "technician", label: "New complaint assigned", description: "When a complaint is assigned to you" },
   { type: "schedule_today", audience: "technician", label: "Today's schedule", description: "Each morning, your visits for today" },
   { type: "job_upcoming", audience: "technician", label: "Upcoming service", description: "Each morning, your visits for tomorrow" },
   { type: "job_rescheduled", audience: "technician", label: "Service rescheduled", description: "When the date of your service changes" },

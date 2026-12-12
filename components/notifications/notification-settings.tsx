@@ -203,7 +203,7 @@ export function NotificationSettings() {
           <CardDescription className="text-xs">
             {isTechnician
               ? "Get notified about services assigned to you, schedule changes and today's visits."
-              : "Get notified about due and overdue services, contracts ending and new bookings."}
+              : "Get notified about due and overdue services, contracts ending and new complaints."}
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">

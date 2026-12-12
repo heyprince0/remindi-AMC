@@ -87,8 +87,8 @@ export function EnableNotificationsPrompt() {
 
   const isTechnician = role === "technician"
   const benefits = isTechnician
-    ? "Get an alert on this phone when a service or booking is assigned to you, when a visit is rescheduled or cancelled, and each morning for today's visits."
-    : "Get alerts for services due today and tomorrow, overdue services, contracts about to end and new bookings, even when Remindi is closed."
+    ? "Get an alert on this phone when a service or complaint is assigned to you, when a visit is rescheduled or cancelled, and each morning for today's visits."
+    : "Get alerts for services due today and tomorrow, overdue services, contracts about to end and new complaints, even when Remindi is closed."
 
   const close = (snoozeDays: number) => {
     snoozePushPrompt(userId, snoozeDays)
